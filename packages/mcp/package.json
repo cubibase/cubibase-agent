@@ -1,7 +1,8 @@
 {
   "name": "@cubibasehq/mcp",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Model Context Protocol server for CubiBase: projects, schema, storage, functions, rows, SQL, logs, docs search, and Data API access for AI agents",
+  "mcpName": "com.cubibase/mcp",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",

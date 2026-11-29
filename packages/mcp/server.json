@@ -1,0 +1,59 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.cubibase/mcp",
+  "title": "CubiBase",
+  "description": "Operate CubiBase PostgreSQL backends: projects, schema, rows, SQL, storage, functions, logs, docs.",
+  "websiteUrl": "https://cubibase.com/docs/agents",
+  "repository": {
+    "url": "https://github.com/cubibase/cubibase-agent",
+    "source": "github",
+    "id": "1469054735",
+    "subfolder": "packages/mcp"
+  },
+  "version": "0.2.3",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@cubibasehq/mcp",
+      "version": "0.2.3",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "CUBIBASE_TOKEN",
+          "description": "Personal access token (cb_pat_...) from Console → Account → Access tokens. Scopes: read, write, admin.",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "CUBIBASE_SERVICE_KEY",
+          "description": "Optional project secret key (cb_sec_...) enabling Data API tools as the service actor. RLS still applies.",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "CUBIBASE_API_URL",
+          "description": "Control plane base URL. Defaults to https://api.cubibase.com.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "CUBIBASE_READ_ONLY",
+          "description": "Set to 1 to hide every mutating tool (safe exploration mode).",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "CUBIBASE_FEATURES",
+          "description": "Comma-separated tool groups: projects,database,storage,functions,data,observability,docs. Defaults to all.",
+          "isRequired": false,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}
