@@ -19,12 +19,17 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
-      - run: npm publish -w @cubibasehq/client --provenance --access public
+      # Publish only versions not already on the registry, so a tag that
+      # bumps one package does not fail on the unchanged ones (E403).
+      - name: Publish changed packages
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-      - run: npm publish -w @cubibasehq/mcp --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-      - run: npm publish -w @cubibasehq/cli --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          for pkg in @cubibasehq/client @cubibasehq/mcp @cubibasehq/cli; do
+            local_version=$(npm pkg get version -w "$pkg" | tr -d '"')
+            if npm view "$pkg@$local_version" version >/dev/null 2>&1; then
+              echo "$pkg@$local_version already published; skipping"
+            else
+              npm publish -w "$pkg" --provenance --access public
+            fi
+          done
