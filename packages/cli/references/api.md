@@ -32,7 +32,7 @@ All of the above are wrapped by `@cubibasehq/client` (typed methods), `@cubibase
 ## Data API ({slug}.api.cubibase.com)
 
 Headers: `apikey: cb_pub_…` (or `cb_sec_…`) + `Authorization: Bearer <user JWT>` when acting as a user.
-- REST: GET/POST/PATCH/DELETE `/rest/v1/{table}` — filters `col=eq.value`, `order=col.asc`, `limit`, `offset`, `select`
+- REST: GET/POST/PATCH/DELETE `/rest/v1/{table}` — filters `col=op.value` (eq, neq, gt, gte, lt, lte, like, ilike, is, in, cs, cd, ov, match, imatch, fts, plfts, phfts, wfts; `not.` prefix negates; `in` takes a list `col=in.(a,b)`), boolean trees `or=(col.op.val,...)` / `and=(...)` (nestable, `not.or(...)`), `order=col.asc`, `limit`, `offset`, `select`
 - RPC: POST `/rest/v1/rpc/{function}`
 - Auth: POST `/auth/v1/signup`, POST `/auth/v1/token?grant_type=password|refresh_token|mfa`, GET `/auth/v1/user`
 - Storage: `/storage/v1/…` buckets, uploads, signed links

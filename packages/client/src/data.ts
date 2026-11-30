@@ -15,7 +15,12 @@ export interface ListOptions {
   order?: string;
   limit?: number;
   offset?: number;
-  /** Column filters: { status: 'eq.active', age: 'gte.18' } */
+  /**
+   * Column filters: { status: 'eq.active', age: 'gte.18' }.
+   * Operators: eq, neq, gt, gte, lt, lte, like, ilike, is, in, cs, cd, ov,
+   * match, imatch, fts, plfts, phfts, wfts; `not.` prefix negates; `in` takes
+   * a list ('in.(a,b)'). Boolean trees: { or: '(status.eq.a,status.eq.b)' }.
+   */
   filters?: Record<string, string>;
 }
 

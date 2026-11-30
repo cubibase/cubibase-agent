@@ -21,7 +21,7 @@ Database:
   tables create <projectId> --name <table> --columns '<json array>' [--rls-user-column <col>]
   tables add-column <projectId> <table> --column '<json object>'
   tables drop-column <projectId> <table> <column>
-  rows list <projectId> <table> [--limit N] [--offset N] [--order col.asc] [--filter col=op.value ...]
+  rows list <projectId> <table> [--limit N] [--offset N] [--order col.asc] [--filter col=op.value ...] [--filter 'or=(col.eq.a,col.eq.b)']
   rows insert <projectId> <table> --values '<json object>'
   rows update <projectId> <table> <id> --values '<json object>'
   rows delete <projectId> <table> <id>
@@ -231,7 +231,7 @@ async function main(): Promise<void> {
       const filters: Record<string, string> = {};
       for (const filter of multi.filter ?? []) {
         const eq = filter.indexOf('=');
-        if (eq < 1) throw new Error(`--filter expects column=op.value, got "${filter}"`);
+        if (eq < 1) throw new Error(`--filter expects column=op.value (or or=(...)/and=(...)), got "${filter}"`);
         filters[filter.slice(0, eq)] = filter.slice(eq + 1);
       }
       result = await client.listRows(need(rest[0], 'projectId'), need(rest[1], 'table'), {

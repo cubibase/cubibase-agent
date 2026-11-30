@@ -357,14 +357,14 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
   // ---- Rows & SQL (console-grade) ---------------------------------------------
 
   tool('cubibase_list_rows', 'database', 'read', {
-    description: 'List rows as the project sql role (console-grade; bypasses Data API exposure but not platform-schema redaction). Filters: column=op.value (eq, neq, gt, gte, lt, lte, like, ilike, is).',
+    description: 'List rows as the project sql role (console-grade; bypasses Data API exposure but not platform-schema redaction). Filters: column=op.value (eq, neq, gt, gte, lt, lte, like, ilike, is, in, cs, cd, ov, match, imatch, fts, plfts, phfts, wfts; not. prefix; in lists col=in.(a,b)); boolean trees via filters { "or": "(col.eq.a,col.eq.b)" }.',
     inputSchema: {
       projectId,
       table,
       limit: z.number().int().min(1).max(1000).optional(),
       offset: z.number().int().min(0).optional(),
       order: z.string().optional().describe('column.asc or column.desc'),
-      filters: z.record(z.string()).optional().describe('e.g. { "status": "eq.active" }'),
+      filters: z.record(z.string()).optional().describe('e.g. { "status": "eq.active" }, { "status": "in.(active,trialing)" }, { "or": "(status.eq.active,status.eq.trialing)" }'),
     },
   }, async ({ projectId: id, table: name, limit, offset, order, filters }) =>
     ok(await control.listRows(id as string, name as string, {
@@ -678,7 +678,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
       projectId,
       table,
       limit: z.number().int().min(1).max(1000).optional(),
-      filters: z.record(z.string()).optional(),
+      filters: z.record(z.string()).optional().describe('column=op.value entries, e.g. { "status": "eq.active" }, { "status": "in.(a,b)" }, { "or": "(status.eq.a,status.eq.b)" }; not. prefix negates'),
     },
   }, async ({ projectId: id, table: name, limit, filters }) => {
     const data = await dataClientFor(id as string);
