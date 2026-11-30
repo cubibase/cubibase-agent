@@ -62,7 +62,7 @@ function fail(err: unknown): ToolResult {
  */
 export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer {
   const control = new ControlClient({ baseUrl: options.baseUrl, token: options.token });
-  const server = new McpServer({ name: 'cubibase', version: '0.2.0' });
+  const server = new McpServer({ name: 'cubibase', version: '0.2.4' });
   const enabled = new Set<FeatureGroup>(options.features?.length ? options.features : FEATURE_GROUPS);
   const readOnly = options.readOnly === true;
 
