@@ -27,7 +27,7 @@ jobs:
         run: |
           for pkg in @cubibasehq/client @cubibasehq/mcp @cubibasehq/cli; do
             local_version=$(npm pkg get version -w "$pkg" | tr -d '"')
-            if npm view "$pkg@$local_version" version >/dev/null 2>&1; then
+            if curl -fsS -o /dev/null "https://registry.npmjs.org/${pkg/\//%2f}/${local_version}"; then
               echo "$pkg@$local_version already published; skipping"
             else
               npm publish -w "$pkg" --provenance --access public
