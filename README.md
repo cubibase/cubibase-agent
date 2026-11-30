@@ -20,6 +20,27 @@ Create a **personal access token** (`cb_pat_...`) in the console under **Account
 
 For Data API access as a trusted server, create a **secret key** (`cb_sec_...`) under the project's API keys. It acts as the service actor (`cubibase.role = 'service'`); row-level security still applies — grant access with policies like `cubibase.current_role() = 'service'`.
 
+## Install in your AI tool
+
+[![Add CubiBase MCP server to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/install-mcp?name=cubibase&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBjdWJpYmFzZWhxL21jcCJdLCJlbnYiOnsiQ1VCSUJBU0VfVE9LRU4iOiIke2VudjpDVUJJQkFTRV9UT0tFTn0ifX0%3D)
+
+**Cursor:** the button adds the server with `CUBIBASE_TOKEN` read from your environment (`${env:CUBIBASE_TOKEN}`), so no secret is embedded in the link. Set `CUBIBASE_TOKEN` in your shell profile and restart Cursor.
+
+**Claude Code** (plugin: MCP server + CubiBase skill):
+
+```text
+/plugin marketplace add cubibase/cubibase-agent
+/plugin install cubibase@cubibase
+```
+
+Claude Code prompts for your personal access token (stored in secure storage) when the plugin is enabled.
+
+**Claude Code without the plugin:**
+
+```bash
+claude mcp add cubibase -e CUBIBASE_TOKEN=cb_pat_... -- npx -y @cubibasehq/mcp
+```
+
 ## MCP quick start
 
 ```json

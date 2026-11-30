@@ -1,0 +1,15 @@
+{
+  "name": "cubibase",
+  "description": "Official CubiBase plugins for Claude Code",
+  "owner": {
+    "name": "CubiBase",
+    "email": "support@cubibase.com"
+  },
+  "plugins": [
+    {
+      "name": "cubibase",
+      "source": "./plugins/cubibase",
+      "description": "Operate CubiBase PostgreSQL backends from Claude Code: projects, schema, RLS policies, rows, read-only SQL, storage, functions, logs and docs search."
+    }
+  ]
+}
