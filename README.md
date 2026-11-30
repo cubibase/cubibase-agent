@@ -1,5 +1,7 @@
 # CubiBase Agent Toolkit
 
+[![cubibase/cubibase-agent MCP server](https://glama.ai/mcp/servers/cubibase/cubibase-agent/badges/score.svg)](https://glama.ai/mcp/servers/cubibase/cubibase-agent)
+
 Public monorepo for the CubiBase agent-facing packages. CubiBase is a PostgreSQL backend platform (database, auth, REST/RPC data API, functions, storage) — these packages let AI agents and developers operate it end to end.
 
 | Package | Purpose |
