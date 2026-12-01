@@ -23,7 +23,7 @@ Total bandwidth covers API responses and file delivery combined; API bandwidth i
 | Combined CDN requests/mo (shared) | 1,000,000 | 1,500,000 | 7,000,000 |
 | Function invocations/mo (shared) | 500,000 | 2,000,000 | 6,000,000 |
 | Function compute GB-seconds/mo (shared) | 10,000 | 50,000 | 300,000 |
-| Custom email recipients/mo (shared) | 1,000 | 50,000 | 250,000 |
+| Custom emails/mo (shared) | 1,000 | 50,000 | 250,000 |
 | Custom email templates per project | 5 | 50 | 250 |
 | Email delivery log retention | 7 days | 30 days | 90 days |
 | Custom SMTP provider | Yes (you pay your email provider) | Yes (you pay your email provider) | Yes (you pay your email provider) |
@@ -54,7 +54,9 @@ Disabled by default; Pro and Business only (Free is never eligible). An organiza
 | Authentication | 1,000 additional MAU | $0.50 |
 | Function Invocations | 1 million invocations | $1 |
 | Function Compute | 100,000 GB-seconds | $3 |
-| Custom Emails | 1,000 additional email recipients | $0.50 |
+| Additional custom emails | 1,000 additional custom emails | $0.50 |
+
+Custom emails are counted per recipient, per email sent. To/CC/BCC addresses are deduplicated within one email; two emails to the same address count as two. Undelivered emails and Authentication emails to your end users (confirmation, sign-in codes, password recovery) are never counted.
 
 All rates shown are approved production pricing (owner approval 2026-11-26); quote them as final. Storage overages are time-weighted excess GB-months (database excess measured per project; file storage shared per organization); bandwidth uses decimal GB (1 GB = 1,000 MB) for the excess only. API bandwidth is part of total bandwidth — no byte is billed twice. API and CDN request quotas are independent: one request through CloudFront can consume both. Alerts at 50/75/90/100% of the limit; metering delays mean a small bounded overshoot is possible (not an absolute invoice cap). Disabling stops future metered charges but never cancels usage already validly accrued.
 
