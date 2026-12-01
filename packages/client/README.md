@@ -40,5 +40,24 @@ Every non-2xx response throws `CubiBaseError` with `status`, `code` (stable mach
 - **Storage**: `listBuckets`/`createBucket`/`updateBucket`/`deleteBucket`, `listObjects`, `deleteObject`, `createUpload` (presigned S3 POST), `completeUpload`, `signObjectUrl`, `storageUsage`, and `uploadFile` — end-to-end upload (reserve → S3 POST → complete) for `Uint8Array`/string content
 - **Functions**: `listFunctions`/`getFunction`/`createFunction`/`updateFunction`/`deleteFunction`, `deployFunction`/`listDeployments`/`activateDeployment`, `setFunctionSecret`/`deleteFunctionSecret`, `createFunctionTrigger`/`updateFunctionTrigger`/`deleteFunctionTrigger`, `testFunction`, `functionExecutions`/`functionExecution`, `functionTemplates`, `functionsUsage`
 - **Platform**: `listApiKeys`/`createApiKey`/`revokeApiKey`, `requestLogs`, `auditLogs`, `usage`, `listAccessTokens`/`createAccessToken`/`revokeAccessToken`, `me`
+- **Messaging management**: `messagingSmtp`/`saveMessagingSmtp`/`verifyMessagingSmtp`/`sendMessagingTestEmail`/`deleteMessagingSmtp` (credentials write-only), `messagingBranding`/`saveMessagingBranding`/`deleteMessagingBranding`/`previewMessagingBranding`, `listMessagingSystemTemplates`/`previewMessagingSystemTemplate` (protected auth templates), `listEmailTemplates`/`getEmailTemplate`/`createEmailTemplate`/`updateEmailTemplate`/`deleteEmailTemplate`/`duplicateEmailTemplate`/`previewEmailTemplate`/`testEmailTemplate`/`previewEmailTemplateDraft`
+- **Notifications**: `listNotifications`, `notificationsUnreadCount`, `markNotificationRead`, `markAllNotificationsRead`, `notificationPreferences`, `updateNotificationPreference`
+
+## DataClient messaging (secret key only)
+
+```ts
+const data = new DataClient({ baseUrl: 'https://my-app.api.cubibase.com', token: 'cb_sec_...' });
+const sent = await data.sendEmail({
+  to: ['ada@example.com'],
+  template: 'welcome_note',
+  variables: { name: 'Ada' },
+  idempotencyKey: 'welcome-ada-1',
+});
+// or: data.messaging.email.send(...) — thin alias namespace
+const message = await data.getMessage(sent.id);   // poll until accepted/failed
+const { messages } = await data.listMessages({ status: 'failed', limit: 20 });
+```
+
+Publishable keys and end-user JWTs are rejected (`403 service_key_required`). Without a configured SMTP provider, recipients must be verified project team members (restricted testing provider). Each accepted recipient counts against the organization's custom email quota; Authentication emails are separate and included.
 
 MIT © CubiBase

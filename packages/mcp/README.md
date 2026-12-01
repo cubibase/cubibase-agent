@@ -1,6 +1,6 @@
 # @cubibasehq/mcp
 
-Model Context Protocol server for [CubiBase](https://cubibase.com). Gives AI agents (Claude, Cursor, Codex, ...) console-grade access: projects, full schema management (tables, columns, policies, triggers, indexes, types, views), rows, read-only SQL, storage (buckets, uploads, signed links), serverless functions (deploy, secrets, triggers, logs), the project Data API, and offline docs search.
+Model Context Protocol server for [CubiBase](https://cubibase.com). Gives AI agents (Claude, Cursor, Codex, ...) console-grade access: projects, full schema management (tables, columns, policies, triggers, indexes, types, views), rows, read-only SQL, storage (buckets, uploads, signed links), serverless functions (deploy, secrets, triggers, logs), messaging (SMTP provider, branding, email templates, transactional sends), the project Data API, and offline docs search.
 
 ## Install & run
 
@@ -14,9 +14,9 @@ Configuration (environment):
 | --- | --- | --- |
 | `CUBIBASE_TOKEN` | yes | Personal access token `cb_pat_...` — console → Account → Access tokens |
 | `CUBIBASE_API_URL` | no | Control plane URL (default `https://api.cubibase.com`) |
-| `CUBIBASE_SERVICE_KEY` | no | Project secret key `cb_sec_...` — enables Data API tools as the service actor |
+| `CUBIBASE_SERVICE_KEY` | no | Project secret key `cb_sec_...` — enables Data API and messaging send/read tools as the service actor |
 | `CUBIBASE_READ_ONLY` | no | `1` hides every mutating tool (safe exploration mode) |
-| `CUBIBASE_FEATURES` | no | Comma-separated tool groups: `projects,database,storage,functions,data,observability,docs` (default: all) |
+| `CUBIBASE_FEATURES` | no | Comma-separated tool groups: `projects,database,storage,functions,messaging,data,observability,docs` (default: all) |
 
 ### Claude Desktop / Cursor / any MCP client
 
@@ -46,7 +46,7 @@ Read-only inspection agent (no writes are even advertised):
 }
 ```
 
-## Tools (76)
+## Tools (93)
 
 **Projects** — `cubibase_list_projects`, `cubibase_get_project`, `cubibase_create_project`, `cubibase_update_project`, `cubibase_delete_project`
 
@@ -56,9 +56,11 @@ Read-only inspection agent (no writes are even advertised):
 
 **Functions** — `cubibase_function_templates`, `cubibase_functions_usage`, `cubibase_list_functions`, `cubibase_get_function`, `cubibase_create_function`, `cubibase_update_function`, `cubibase_delete_function`, `cubibase_deploy_function`, `cubibase_list_deployments`, `cubibase_activate_deployment`, `cubibase_set_function_secret`, `cubibase_delete_function_secret`, `cubibase_create_function_trigger`, `cubibase_update_function_trigger`, `cubibase_delete_function_trigger`, `cubibase_test_function`, `cubibase_function_executions`, `cubibase_function_execution`
 
+**Messaging** — `cubibase_messaging_smtp`, `cubibase_set_messaging_smtp` (credentials write-only; SSRF-guarded), `cubibase_verify_messaging_smtp`, `cubibase_messaging_test_email`, `cubibase_delete_messaging_smtp`, `cubibase_messaging_branding`, `cubibase_set_messaging_branding`, `cubibase_list_messaging_system_templates` (protected auth templates), `cubibase_list_email_templates`, `cubibase_create_email_template` (logic-less `{{variables}}`, raw HTML rejected), `cubibase_update_email_template`, `cubibase_delete_email_template`, `cubibase_preview_email_template`, `cubibase_send_email` (service key; per-recipient quota, idempotency keys), `cubibase_get_message`, `cubibase_list_messages`
+
 **Data API** (service key) — `cubibase_data_list`, `cubibase_data_rpc`, `cubibase_data_openapi`
 
-**Observability** — `cubibase_list_api_keys`, `cubibase_create_api_key`, `cubibase_revoke_api_key`, `cubibase_request_logs`, `cubibase_audit_logs`, `cubibase_usage`, `cubibase_additional_usage` (read-only V4.5 overage settings, per-resource costs, invoice preview)
+**Observability** — `cubibase_list_api_keys`, `cubibase_create_api_key`, `cubibase_revoke_api_key`, `cubibase_request_logs`, `cubibase_audit_logs`, `cubibase_usage`, `cubibase_additional_usage` (read-only V4.5 overage settings, per-resource costs, invoice preview), `cubibase_list_notifications` (account notification center)
 
 **Docs** — `cubibase_search_docs` (offline ranked search over the bundled cubibase.com documentation; returns excerpts + URLs, fetch `{url}.md` for full pages)
 

@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { ControlClient, DataClient, CubiBaseError } from '@cubibasehq/client';
 import { searchDocs } from './docs-search.js';
 
-export type FeatureGroup = 'projects' | 'database' | 'storage' | 'functions' | 'data' | 'observability' | 'docs';
-export const FEATURE_GROUPS: FeatureGroup[] = ['projects', 'database', 'storage', 'functions', 'data', 'observability', 'docs'];
+export type FeatureGroup = 'projects' | 'database' | 'storage' | 'functions' | 'messaging' | 'data' | 'observability' | 'docs';
+export const FEATURE_GROUPS: FeatureGroup[] = ['projects', 'database', 'storage', 'functions', 'messaging', 'data', 'observability', 'docs'];
 
 export interface CubiBaseMcpOptions {
   /** Personal access token (cb_pat_...). Required. */
@@ -58,11 +58,11 @@ function fail(err: unknown): ToolResult {
  *
  * Safety knobs: readOnly removes every mutating tool from the tool list;
  * features limits the surface to selected groups (projects, database,
- * storage, functions, data, observability, docs).
+ * storage, functions, messaging, data, observability, docs).
  */
 export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer {
   const control = new ControlClient({ baseUrl: options.baseUrl, token: options.token });
-  const server = new McpServer({ name: 'cubibase', version: '0.2.5' });
+  const server = new McpServer({ name: 'cubibase', version: '0.2.6' });
   const enabled = new Set<FeatureGroup>(options.features?.length ? options.features : FEATURE_GROUPS);
   const readOnly = options.readOnly === true;
 
@@ -670,6 +670,155 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
     inputSchema: { projectId, executionId: z.string() },
   }, async ({ projectId: id, executionId }) => ok(await control.functionExecution(id as string, executionId as string)));
 
+  // ---- Messaging (project email) ------------------------------------------------
+  // Management tools use the control token; sending/reading messages uses
+  // the project SECRET key exactly like the data group. Without a verified
+  // SMTP provider the restricted testing provider applies (verified project
+  // team members only). Every accepted recipient counts against the org's
+  // custom email quota; Authentication emails are separate and included.
+
+  tool('cubibase_messaging_smtp', 'messaging', 'read', {
+    description: 'Project SMTP provider status: configured sender, verification state, and the restricted testing-provider rules. Credentials are write-only and never returned.',
+    inputSchema: { projectId },
+  }, async ({ projectId: id }) => ok(await control.messagingSmtp(id as string)));
+
+  tool('cubibase_set_messaging_smtp', 'messaging', 'write', {
+    description: 'Configure the project SMTP provider (host, port 465 tls / 587 starttls, credentials, sender). The password is stored encrypted and never returned. The engine validates the connection and blocks private/internal hosts (SSRF guard). After saving, call cubibase_verify_messaging_smtp.',
+    inputSchema: {
+      projectId,
+      host: z.string().describe('Public SMTP hostname, e.g. smtp.postmarkapp.com'),
+      port: z.union([z.literal(465), z.literal(587)]),
+      tlsMode: z.enum(['tls', 'starttls']).describe('tls for 465, starttls for 587'),
+      username: z.string(),
+      password: z.string().describe('Write-only; stored in the secrets store'),
+      senderName: z.string().optional(),
+      senderEmail: z.string().describe('Verified sender address at your provider'),
+      replyTo: z.string().optional(),
+    },
+  }, async ({ projectId: id, ...input }) => ok(await control.saveMessagingSmtp(id as string, input as never)));
+
+  tool('cubibase_verify_messaging_smtp', 'messaging', 'write', {
+    description: 'Re-validate the saved SMTP connection and update its status (active/failed).',
+    inputSchema: { projectId },
+  }, async ({ projectId: id }) => ok(await control.verifyMessagingSmtp(id as string)));
+
+  tool('cubibase_messaging_test_email', 'messaging', 'write', {
+    description: 'Send a provider test email (defaults to your account email). Recipient rules: configured sender address or a verified project team member.',
+    inputSchema: { projectId, recipient: z.string().optional() },
+  }, async ({ projectId: id, recipient }) => ok(await control.sendMessagingTestEmail(id as string, recipient as string | undefined)));
+
+  tool('cubibase_delete_messaging_smtp', 'messaging', 'write', {
+    description: 'Remove the project SMTP provider and its stored credentials. Sending falls back to the restricted testing provider (team members only).',
+    inputSchema: { projectId },
+  }, async ({ projectId: id }) => ok(await control.deleteMessagingSmtp(id as string)));
+
+  tool('cubibase_messaging_branding', 'messaging', 'read', {
+    description: 'Project email branding (app name, logo URL, brand color, header/footer, website, support email). Applied to system and custom emails.',
+    inputSchema: { projectId },
+  }, async ({ projectId: id }) => ok(await control.messagingBranding(id as string)));
+
+  tool('cubibase_set_messaging_branding', 'messaging', 'write', {
+    description: 'Set project email branding. logoUrl must be an already-hosted safe asset URL (e.g. a public storage object on the project); the engine never fetches URLs server-side. brandColor is #RRGGBB.',
+    inputSchema: {
+      projectId,
+      appName: z.string().optional(),
+      logoUrl: z.string().optional(),
+      brandColor: z.string().optional().describe('#RRGGBB'),
+      headerText: z.string().optional(),
+      footerText: z.string().optional(),
+      websiteUrl: z.string().optional(),
+      supportEmail: z.string().optional(),
+    },
+  }, async ({ projectId: id, ...input }) => ok(await control.saveMessagingBranding(id as string, input)));
+
+  tool('cubibase_list_messaging_system_templates', 'messaging', 'read', {
+    description: 'List protected Authentication system templates (confirm, reset, OTP, email-change, security notices). Read-only: branding applies, bodies are not editable, never count against quotas.',
+    inputSchema: { projectId },
+  }, async ({ projectId: id }) => ok(await control.listMessagingSystemTemplates(id as string)));
+
+  tool('cubibase_list_email_templates', 'messaging', 'read', {
+    description: 'List the project\'s custom email templates (key, name, subject, body, detected {{variables}}).',
+    inputSchema: { projectId },
+  }, async ({ projectId: id }) => ok(await control.listEmailTemplates(id as string)));
+
+  tool('cubibase_create_email_template', 'messaging', 'write', {
+    description: 'Create a custom email template. Bodies use logic-less {{variable}} interpolation (escaped; no code execution). Raw HTML is rejected — html is a plain-text twin that gets escaped automatically. Plan quota applies (Free 5 / Pro 50 / Business 250 per project).',
+    inputSchema: {
+      projectId,
+      key: z.string().describe('Stable lowercase slug used by sendEmail({ template })'),
+      name: z.string(),
+      subject: z.string().describe('May contain {{variables}}'),
+      text: z.string().describe('Plain-text body with {{variables}}'),
+      html: z.string().optional().describe('Plain-text twin for the HTML part; raw HTML is rejected'),
+    },
+  }, async ({ projectId: id, ...input }) => ok(await control.createEmailTemplate(id as string, input as never)));
+
+  tool('cubibase_update_email_template', 'messaging', 'write', {
+    description: 'Update a custom template\'s name/subject/text/html (key is immutable).',
+    inputSchema: {
+      projectId,
+      template: z.string().describe('Template id or key'),
+      name: z.string().optional(),
+      subject: z.string().optional(),
+      text: z.string().optional(),
+      html: z.string().optional(),
+    },
+  }, async ({ projectId: id, template, ...input }) => ok(await control.updateEmailTemplate(id as string, template as string, input)));
+
+  tool('cubibase_delete_email_template', 'messaging', 'write', {
+    description: 'Delete a custom template by id or key, freeing a quota slot.',
+    inputSchema: { projectId, template: z.string() },
+  }, async ({ projectId: id, template }) => ok(await control.deleteEmailTemplate(id as string, template as string)));
+
+  tool('cubibase_preview_email_template', 'messaging', 'read', {
+    description: 'Render a saved template with sample or provided variables (subject/text/html with branding applied). Never sends, never charges quota.',
+    inputSchema: {
+      projectId,
+      template: z.string(),
+      variables: z.record(z.union([z.string(), z.number(), z.boolean()])).optional(),
+    },
+  }, async ({ projectId: id, template, variables }) =>
+    ok(await control.previewEmailTemplate(id as string, template as string, variables as Record<string, string | number | boolean> | undefined)));
+
+  tool('cubibase_send_email', 'messaging', 'write', {
+    description: 'Send a custom transactional email over the project data plane as the service actor (requires CUBIBASE_SERVICE_KEY). Returns a queued message id — poll cubibase_get_message for delivery. To/CC/BCC are deduped; each recipient counts against the org custom email quota. Provide template+variables OR subject+text (raw HTML rejected). Without SMTP, recipients must be verified project team members. idempotencyKey replays return the original message without re-charging.',
+    inputSchema: {
+      projectId,
+      to: z.union([z.string(), z.array(z.string()).min(1)]),
+      cc: z.union([z.string(), z.array(z.string())]).optional(),
+      bcc: z.union([z.string(), z.array(z.string())]).optional(),
+      subject: z.string().optional(),
+      text: z.string().optional(),
+      template: z.string().optional().describe('Custom template key (mutually exclusive with subject/text)'),
+      variables: z.record(z.union([z.string(), z.number(), z.boolean()])).optional(),
+      idempotencyKey: z.string().optional(),
+    },
+  }, async ({ projectId: id, ...input }) => {
+    const data = await dataClientFor(id as string);
+    return ok(await data.sendEmail(input as never));
+  });
+
+  tool('cubibase_get_message', 'messaging', 'read', {
+    description: 'Get one custom message by id with per-recipient delivery status (requires CUBIBASE_SERVICE_KEY). Statuses: queued, processing, accepted, failed, unknown, cancelled.',
+    inputSchema: { projectId, messageId: z.string() },
+  }, async ({ projectId: id, messageId }) => {
+    const data = await dataClientFor(id as string);
+    return ok(await data.getMessage(messageId as string));
+  });
+
+  tool('cubibase_list_messages', 'messaging', 'read', {
+    description: 'List the project\'s custom messages, newest first (requires CUBIBASE_SERVICE_KEY). Filter by delivery status.',
+    inputSchema: {
+      projectId,
+      status: z.enum(['queued', 'processing', 'accepted', 'failed', 'unknown', 'cancelled']).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+      offset: z.number().int().min(0).optional(),
+    },
+  }, async ({ projectId: id, ...query }) => {
+    const data = await dataClientFor(id as string);
+    return ok(await data.listMessages(query as never));
+  });
+
   // ---- Data API (service actor) ------------------------------------------------
 
   tool('cubibase_data_list', 'data', 'read', {
@@ -753,6 +902,15 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
     description: 'Account consumption vs plan quotas, per-project usage, and suspension state.',
     inputSchema: {},
   }, async () => ok(await control.usage()));
+
+  tool('cubibase_list_notifications', 'observability', 'read', {
+    description: 'Your CubiBase account notification center (quota warnings, billing events, security notices, messaging suspensions). Filter by category or unread.',
+    inputSchema: {
+      category: z.string().optional(),
+      unread: z.boolean().optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    },
+  }, async (query) => ok(await control.listNotifications(query as never)));
 
   tool('cubibase_additional_usage', 'observability', 'read', {
     description:

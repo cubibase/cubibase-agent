@@ -1,6 +1,6 @@
 ---
 name: cubibase
-description: Set up and operate a CubiBase backend (PostgreSQL database, auth, REST/RPC data API, storage, functions) for the user's project. Use when the user wants a backend, database, auth, or asks to use CubiBase.
+description: Set up and operate a CubiBase backend (PostgreSQL database, auth, REST/RPC data API, storage, functions, messaging/email) for the user's project. Use when the user wants a backend, database, auth, transactional email, or asks to use CubiBase.
 license: MIT
 compatibility: Requires network access to cubibase.com and api.cubibase.com. Node.js 20+ for the MCP/CLI packages; any HTTP client works.
 metadata:
@@ -11,7 +11,7 @@ metadata:
 
 # CubiBase skill
 
-CubiBase is a PostgreSQL backend platform: every project gets an isolated PostgreSQL database, end-user authentication, a REST/RPC Data API, object storage, and TypeScript/JavaScript functions. This skill lets you set it up and operate it for the user.
+CubiBase is a PostgreSQL backend platform: every project gets an isolated PostgreSQL database, end-user authentication, a REST/RPC Data API, object storage, TypeScript/JavaScript functions, and messaging (transactional email with your own SMTP provider). This skill lets you set it up and operate it for the user.
 
 - Site and docs: https://cubibase.com/docs (Markdown mirrors at `{path}.md`; full content: https://cubibase.com/llms-full.txt)
 - Console (human UI): https://console.cubibase.com
@@ -48,7 +48,7 @@ You cannot complete registration or token creation for the user — hand them th
 
 Prefer whichever surface fits the session:
 
-**MCP** (if the host supports it): configure `npx -y @cubibasehq/mcp` with env `CUBIBASE_TOKEN` (and optional `CUBIBASE_SERVICE_KEY` for Data API tools). 76 tools cover projects, full schema (tables, columns, policies, triggers, indexes, types, views), rows, read-only SQL, storage (buckets, `cubibase_upload_file`, signed links), functions (create, deploy, secrets, triggers, test, execution logs), keys, logs, usage, `cubibase_additional_usage` (read-only overage settings/costs/invoice preview), and `cubibase_search_docs` (offline documentation search). Safety: `CUBIBASE_READ_ONLY=1` hides all mutating tools; `CUBIBASE_FEATURES=database,storage` narrows the tool groups.
+**MCP** (if the host supports it): configure `npx -y @cubibasehq/mcp` with env `CUBIBASE_TOKEN` (and optional `CUBIBASE_SERVICE_KEY` for Data API and messaging send/read tools). 93 tools cover projects, full schema (tables, columns, policies, triggers, indexes, types, views), rows, read-only SQL, storage (buckets, `cubibase_upload_file`, signed links), functions (create, deploy, secrets, triggers, test, execution logs), messaging (SMTP provider, branding, email templates, `cubibase_send_email`, message status), keys, logs, usage, `cubibase_additional_usage` (read-only overage settings/costs/invoice preview), `cubibase_list_notifications` (account notification center), and `cubibase_search_docs` (offline documentation search). Safety: `CUBIBASE_READ_ONLY=1` hides all mutating tools; `CUBIBASE_FEATURES=database,storage` narrows the tool groups.
 
 **CLI** (shell):
 ```bash
@@ -62,6 +62,8 @@ npx -y @cubibasehq/cli storage create-bucket <projectId> --name avatars --public
 npx -y @cubibasehq/cli storage upload <projectId> --bucket avatars --path u1.png --file ./u1.png
 npx -y @cubibasehq/cli functions create <projectId> --name hello --file ./hello.ts
 npx -y @cubibasehq/cli functions deploy <projectId> hello
+npx -y @cubibasehq/cli messaging template-create <projectId> --key welcome_note --name Welcome --subject 'Welcome {{name}}' --text 'Hi {{name}}, thanks for joining!'
+CUBIBASE_SERVICE_KEY=cb_sec_… npx -y @cubibasehq/cli messaging send <projectId> --to user@example.com --template welcome_note --variables '{"name":"Ada"}'
 ```
 
 **HTTPS** (any environment): `Authorization: Bearer $CUBIBASE_TOKEN` on api.cubibase.com; the OpenAPI document lists every operation with a stable operationId.
@@ -73,6 +75,14 @@ Typical setup order: create project → wait for provisioning (poll GET /v1/proj
 - The app sends `apikey: cb_pub_…` (publishable key, safe for clients) plus an end-user JWT from `/auth/v1/token?grant_type=password`.
 - For trusted server/agent access, create a secret key (`cb_sec_…`) in Console → project → API keys. It acts as the service actor: `cubibase.role = 'service'`, empty user id, **RLS still applies**. Grant it access with an explicit policy, e.g. USING `cubibase.current_role() = 'service'`. Never put a secret key in client code.
 - End-user auth: POST /auth/v1/signup, POST /auth/v1/token (password, refresh_token, mfa grants), GET /auth/v1/user. Refresh tokens rotate on every use.
+
+## Messaging (transactional email)
+
+- Send custom email server-side only: POST `/messaging/v1/email/send` on the project API host with the **secret key** (`cb_sec_…`); publishable keys and end-user JWTs get `403 service_key_required`. Functions use `ctx.messaging.email.send(...)` (same guards). GET `/messaging/v1/messages/{id}` and `/messaging/v1/messages` report delivery (`queued → processing → accepted | failed | unknown | cancelled`).
+- Body: `{ to, cc?, bcc?, subject, text, html? }` or `{ to, template: '<key>', variables: {...} }` plus optional `idempotencyKey` (replays return the original message, never re-send or re-charge). To/CC/BCC are normalized + deduped; every accepted recipient counts against the organization's custom email quota. Raw HTML is rejected — content is HTML-escaped automatically.
+- Templates: manage in Console → project → Messaging, or via CLI/MCP/control API (`/v1/projects/{id}/messaging/templates`). Logic-less `{{variable}}` interpolation only — no loops, conditionals, code, or file/network access. Authentication system templates (confirm/reset/OTP/…) are protected: branding-only, never editable or invocable, never counted against quotas.
+- SMTP: configure your own provider in Console → project → Messaging → SMTP (all plans incl. Free; you pay your provider directly). Credentials are write-only. Without SMTP, the restricted testing provider sends **only to verified project team members** (daily cap) — configure SMTP before emailing your users.
+- Authentication emails are included with Authentication: they never consume the custom email quota, and auth keeps working when custom sending is suspended or over quota.
 
 ## Errors and retries
 

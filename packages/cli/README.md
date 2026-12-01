@@ -1,6 +1,6 @@
 # @cubibasehq/cli
 
-`cubibase` — command-line access to [CubiBase](https://cubibase.com) with JSON output, designed for scripting and AI agents. Full console parity: projects, schema (tables, columns, policies, triggers, indexes, types, views), rows, SQL, storage, functions, keys, logs.
+`cubibase` — command-line access to [CubiBase](https://cubibase.com) with JSON output, designed for scripting and AI agents. Full console parity: projects, schema (tables, columns, policies, triggers, indexes, types, views), rows, SQL, storage, functions, messaging (SMTP, branding, templates, sends), notifications, keys, logs.
 
 ```bash
 npm install -g @cubibasehq/cli
@@ -46,10 +46,25 @@ cubibase keys create <projectId> --kind secret --name backend
 cubibase logs requests <projectId> --status 403 --limit 20
 cubibase usage
 cubibase additional-usage   # read-only V4.5 overage settings, costs, invoice preview
+
+# Messaging (management uses CUBIBASE_TOKEN; send/messages need CUBIBASE_SERVICE_KEY)
+cubibase messaging smtp-set <projectId> --host smtp.postmarkapp.com --port 587 --tls starttls \
+  --username pm-token --password pm-token --sender-email noreply@myapp.com
+cubibase messaging smtp-verify <projectId>
+cubibase messaging template-create <projectId> --key welcome_note --name Welcome \
+  --subject 'Welcome {{name}}' --text 'Hi {{name}}, thanks for joining!'
+cubibase messaging template-preview <projectId> welcome_note --variables '{"name":"Ada"}'
+CUBIBASE_SERVICE_KEY=cb_sec_... cubibase messaging send <projectId> \
+  --to ada@example.com --template welcome_note --variables '{"name":"Ada"}' --idempotency-key welcome-ada-1
+CUBIBASE_SERVICE_KEY=cb_sec_... cubibase messaging messages <projectId> --status failed
+
+# Notifications (your account notification center)
+cubibase notifications list --unread
+cubibase notifications preferences
 ```
 
 Errors print `{"error":{code,message,status,retryAfterSeconds}}` to stderr and exit 1. On 429, wait `retryAfterSeconds` before retrying.
 
-Environment: `CUBIBASE_TOKEN` (required), `CUBIBASE_API_URL` (default `https://api.cubibase.com`).
+Environment: `CUBIBASE_TOKEN` (required), `CUBIBASE_API_URL` (default `https://api.cubibase.com`), `CUBIBASE_SERVICE_KEY` (project secret key, required for `messaging send/messages/message`).
 
 MIT © CubiBase

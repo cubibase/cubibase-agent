@@ -179,7 +179,7 @@ describe('MCP feature groups and read-only mode', () => {
   });
 
   test('FEATURE_GROUPS export covers every group used', () => {
-    expect(FEATURE_GROUPS).toEqual(['projects', 'database', 'storage', 'functions', 'data', 'observability', 'docs']);
+    expect(FEATURE_GROUPS).toEqual(['projects', 'database', 'storage', 'functions', 'messaging', 'data', 'observability', 'docs']);
   });
 });
 

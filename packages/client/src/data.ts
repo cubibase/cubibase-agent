@@ -10,6 +10,53 @@ export interface DataClientOptions {
   fetchImpl?: typeof fetch;
 }
 
+export interface SendEmailInput {
+  /** One address or a list; normalized + deduped across to/cc/bcc. */
+  to: string | string[];
+  cc?: string | string[];
+  bcc?: string | string[];
+  /** Required with text when template is not used. */
+  subject?: string;
+  /** Plain-text body (required when template is not used). */
+  text?: string;
+  /** Plain-text twin for HTML clients; raw HTML is rejected — content is escaped automatically. */
+  html?: string;
+  /** Custom template key (mutually exclusive with subject/text/html). */
+  template?: string;
+  /** Values for the template's {{variables}} (strings, numbers, booleans). */
+  variables?: Record<string, string | number | boolean>;
+  /** Replays return the original message id without re-sending or re-charging. */
+  idempotencyKey?: string;
+}
+
+export interface SendEmailResult {
+  id: string;
+  status: string;
+  recipients: number;
+  duplicate: boolean;
+}
+
+export interface MessageRecipient {
+  kind: 'to' | 'cc' | 'bcc';
+  address: string;
+  status: string;
+  failureCode: string | null;
+  acceptedAt: string | null;
+}
+
+export interface EmailMessage {
+  id: string;
+  status: 'queued' | 'processing' | 'accepted' | 'failed' | 'unknown' | 'cancelled';
+  templateKey: string | null;
+  idempotencyKey: string | null;
+  attempt: number;
+  failureCode: string | null;
+  failureClass: string | null;
+  recipients?: MessageRecipient[];
+  createdAt: string;
+  completedAt: string | null;
+}
+
 export interface ListOptions {
   select?: string;
   order?: string;
@@ -136,5 +183,51 @@ export class DataClient {
       query: { grant_type: 'refresh_token' },
       body: { refreshToken },
     });
+  }
+
+  // ---- Messaging (secret key ONLY — server-side) ----------------------------
+  // Publishable keys and end-user JWTs are rejected with 403
+  // service_key_required. Every accepted recipient counts against the
+  // organization's custom email quota (reserved at enqueue, finalized on
+  // delivery). Without a configured SMTP provider the restricted testing
+  // provider applies: verified project team members only.
+
+  async sendEmail(input: SendEmailInput): Promise<SendEmailResult> {
+    return this.http.request('/messaging/v1/email/send', { method: 'POST', body: input });
+  }
+
+  async getMessage(id: string): Promise<EmailMessage> {
+    return this.http.request(`/messaging/v1/messages/${encodeURIComponent(id)}`);
+  }
+
+  async listMessages(
+    options: { status?: EmailMessage['status']; limit?: number; offset?: number } = {},
+  ): Promise<{ messages: EmailMessage[]; total: number }> {
+    return this.http.request('/messaging/v1/messages', {
+      query: { status: options.status, limit: options.limit, offset: options.offset },
+    });
+  }
+
+  /** Thin alias namespace: client.messaging.email.send(...) === client.sendEmail(...). */
+  get messaging(): {
+    email: {
+      send: (input: SendEmailInput) => Promise<SendEmailResult>;
+      get: (id: string) => Promise<EmailMessage>;
+      list: (options?: { status?: EmailMessage['status']; limit?: number; offset?: number }) => Promise<{ messages: EmailMessage[]; total: number }>;
+    };
+    send: (input: SendEmailInput) => Promise<SendEmailResult>;
+    getMessage: (id: string) => Promise<EmailMessage>;
+    listMessages: (options?: { status?: EmailMessage['status']; limit?: number; offset?: number }) => Promise<{ messages: EmailMessage[]; total: number }>;
+  } {
+    return {
+      email: {
+        send: (input) => this.sendEmail(input),
+        get: (id) => this.getMessage(id),
+        list: (options) => this.listMessages(options),
+      },
+      send: (input) => this.sendEmail(input),
+      getMessage: (id) => this.getMessage(id),
+      listMessages: (options) => this.listMessages(options),
+    };
   }
 }

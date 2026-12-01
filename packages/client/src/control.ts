@@ -697,4 +697,187 @@ export class ControlClient {
   me(): Promise<{ developer: { id: string; email: string; emailVerified: boolean } }> {
     return this.req('/v1/auth/me');
   }
+
+  // ---- Messaging: SMTP provider (P0.3) --------------------------------------
+  // Credentials are WRITE-ONLY: the password is stored in the secrets store
+  // and never returned by any endpoint. Without SMTP the restricted testing
+  // provider applies (verified project team members only, daily cap).
+
+  messagingSmtp(projectId: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/smtp`);
+  }
+
+  saveMessagingSmtp(
+    projectId: string,
+    input: {
+      host: string;
+      port: 465 | 587;
+      tlsMode: 'tls' | 'starttls';
+      username: string;
+      /** Write-only; never returned. */
+      password: string;
+      senderName?: string | null;
+      senderEmail: string;
+      replyTo?: string | null;
+    },
+  ): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/smtp`, { method: 'PUT', body: input });
+  }
+
+  verifyMessagingSmtp(projectId: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/smtp/verify`, { method: 'POST' });
+  }
+
+  /** Test email through the configured provider (recipient defaults to your account email). */
+  sendMessagingTestEmail(projectId: string, recipient?: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/smtp/test-email`, {
+      method: 'POST',
+      body: recipient ? { recipient } : {},
+    });
+  }
+
+  deleteMessagingSmtp(projectId: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/smtp`, { method: 'DELETE' });
+  }
+
+  // ---- Messaging: branding ----------------------------------------------------
+
+  messagingBranding(projectId: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/branding`);
+  }
+
+  saveMessagingBranding(
+    projectId: string,
+    input: {
+      appName?: string | null;
+      /** Already-hosted safe asset URL (e.g. a public storage object); never fetched server-side. */
+      logoUrl?: string | null;
+      brandColor?: string | null;
+      headerText?: string | null;
+      footerText?: string | null;
+      websiteUrl?: string | null;
+      supportEmail?: string | null;
+    },
+  ): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/branding`, { method: 'PUT', body: input });
+  }
+
+  deleteMessagingBranding(projectId: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/branding`, { method: 'DELETE' });
+  }
+
+  previewMessagingBranding(projectId: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/branding/preview`, { method: 'POST' });
+  }
+
+  // ---- Messaging: protected system templates (read-only) ----------------------
+
+  listMessagingSystemTemplates(projectId: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/system-templates`);
+  }
+
+  previewMessagingSystemTemplate(projectId: string, key: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/system-templates/${encodeURIComponent(key)}/preview`);
+  }
+
+  // ---- Messaging: custom templates (P0.4) --------------------------------------
+  // Logic-less {{variable}} interpolation; raw HTML is rejected (content is
+  // escaped). System templates never count against the plan's template quota.
+
+  listEmailTemplates(projectId: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/templates`);
+  }
+
+  getEmailTemplate(projectId: string, idOrKey: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/templates/${encodeURIComponent(idOrKey)}`);
+  }
+
+  createEmailTemplate(
+    projectId: string,
+    input: { key: string; name: string; subject: string; text: string; html?: string | null },
+  ): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/templates`, { method: 'POST', body: input });
+  }
+
+  updateEmailTemplate(
+    projectId: string,
+    idOrKey: string,
+    input: { name?: string; subject?: string; text?: string; html?: string | null },
+  ): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/templates/${encodeURIComponent(idOrKey)}`, { method: 'PUT', body: input });
+  }
+
+  deleteEmailTemplate(projectId: string, idOrKey: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/templates/${encodeURIComponent(idOrKey)}`, { method: 'DELETE' });
+  }
+
+  duplicateEmailTemplate(projectId: string, idOrKey: string, newKey: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/templates/${encodeURIComponent(idOrKey)}/duplicate`, {
+      method: 'POST',
+      body: { key: newKey },
+    });
+  }
+
+  /** Rendered preview with sample (or provided) variables; never sends. */
+  previewEmailTemplate(
+    projectId: string,
+    idOrKey: string,
+    variables?: Record<string, string | number | boolean>,
+  ): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/templates/${encodeURIComponent(idOrKey)}/preview`, {
+      method: 'POST',
+      body: variables ? { variables } : {},
+    });
+  }
+
+  /** Test-send a saved template through the custom lane (billable; team/sender recipient rules). */
+  testEmailTemplate(
+    projectId: string,
+    idOrKey: string,
+    input: { recipient?: string; variables?: Record<string, string | number | boolean> } = {},
+  ): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/templates/${encodeURIComponent(idOrKey)}/test-email`, {
+      method: 'POST',
+      body: input,
+    });
+  }
+
+  /** Preview an unsaved draft (editor live preview); never sends. */
+  previewEmailTemplateDraft(
+    projectId: string,
+    input: { name: string; subject: string; text: string; html?: string | null; variables?: Record<string, string | number | boolean> },
+  ): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/messaging/templates/preview`, { method: 'POST', body: input });
+  }
+
+  // ---- Notifications (developer account notification center) ------------------
+
+  listNotifications(
+    query: { category?: string; unread?: boolean; limit?: number; offset?: number } = {},
+  ): Promise<unknown> {
+    return this.req('/v1/notifications', { query });
+  }
+
+  notificationsUnreadCount(): Promise<unknown> {
+    return this.req('/v1/notifications/unread-count');
+  }
+
+  markNotificationRead(id: string): Promise<unknown> {
+    return this.req(`/v1/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' });
+  }
+
+  markAllNotificationsRead(): Promise<unknown> {
+    return this.req('/v1/notifications/read-all', { method: 'POST' });
+  }
+
+  notificationPreferences(): Promise<unknown> {
+    return this.req('/v1/notifications/preferences');
+  }
+
+  updateNotificationPreference(
+    category: string,
+    input: { emailEnabled?: boolean; inappEnabled?: boolean },
+  ): Promise<unknown> {
+    return this.req(`/v1/notifications/preferences/${encodeURIComponent(category)}`, { method: 'PATCH', body: input });
+  }
 }

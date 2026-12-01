@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { ControlClient, CubiBaseError } from '@cubibasehq/client';
+import { ControlClient, DataClient, CubiBaseError } from '@cubibasehq/client';
 
 const HELP = `cubibase — CubiBase CLI (JSON output; built for humans and agents)
 
@@ -90,6 +90,36 @@ Platform:
   additional-usage                  (read-only V4.5 overage settings, costs, invoice preview)
   tokens list                       (requires an interactive session JWT, not a PAT)
 
+Messaging (project email: SMTP provider, branding, templates):
+  messaging smtp <projectId>
+  messaging smtp-set <projectId> --host <host> --port 465|587 --tls tls|starttls --username <u> --password <p> --sender-email <e> [--sender-name <n>] [--reply-to <e>]
+  messaging smtp-verify <projectId>
+  messaging smtp-test <projectId> [--recipient <email>]
+  messaging smtp-rm <projectId>
+  messaging branding <projectId>
+  messaging branding-set <projectId> [--app-name <n>] [--logo-url <url>] [--brand-color '#RRGGBB'] [--header-text <t>] [--footer-text <t>] [--website-url <url>] [--support-email <e>]
+  messaging branding-rm <projectId>
+  messaging system-templates <projectId>
+  messaging templates <projectId>
+  messaging template-get <projectId> <idOrKey>
+  messaging template-create <projectId> --key <key> --name <name> --subject '<subject>' --text '<body>' [--html '<plain text>']
+  messaging template-update <projectId> <idOrKey> [--name <n>] [--subject '<s>'] [--text '<t>'] [--html '<t>']
+  messaging template-rm <projectId> <idOrKey>
+  messaging template-duplicate <projectId> <idOrKey> --key <newKey>
+  messaging template-preview <projectId> <idOrKey> [--variables '<json object>']
+  messaging template-test <projectId> <idOrKey> [--recipient <email>] [--variables '<json object>']
+  messaging send <projectId> --to <email[,email...]> --subject '<s>' --text '<body>' [--cc <emails>] [--bcc <emails>] [--template <key> --variables '<json>'] [--idempotency-key <k>]
+  messaging messages <projectId> [--status queued|processing|accepted|failed|unknown|cancelled] [--limit N]
+  messaging message <projectId> <messageId>
+  (send/messages/message use the project SECRET key: CUBIBASE_SERVICE_KEY=cb_sec_...; without SMTP only verified team members can receive mail)
+
+Notifications (your account notification center):
+  notifications list [--category <c>] [--unread] [--limit N]
+  notifications unread
+  notifications read <notificationId> | notifications read-all
+  notifications preferences
+  notifications preference <category> [--email true|false] [--inapp true|false]
+
 Errors print JSON {"error":{code,message,status,retryAfterSeconds}} to stderr; exit code 1.
 On 429, wait retryAfterSeconds before retrying.
 `;
@@ -154,6 +184,22 @@ function sourceFlag(flags: ParsedArgs['flags']): string | undefined {
   if (typeof flags.file === 'string') return readFileSync(flags.file, 'utf8');
   if (typeof flags.source === 'string') return flags.source;
   return undefined;
+}
+
+function addressList(value: string): string | string[] {
+  const parts = value.split(',').map((part) => part.trim()).filter(Boolean);
+  return parts.length === 1 ? parts[0]! : parts;
+}
+
+/** Messaging data-plane client: the project SECRET key, never a PAT. */
+function messagingDataClient(apiHostname: string): DataClient {
+  const serviceKey = process.env.CUBIBASE_SERVICE_KEY;
+  if (!serviceKey) {
+    throw new Error('CUBIBASE_SERVICE_KEY (cb_sec_...) is required for messaging send/messages/message. Create a secret key in the console under project → API keys.');
+  }
+  const base = process.env.CUBIBASE_API_URL ?? 'https://api.cubibase.com';
+  const scheme = base.startsWith('http://') ? 'http' : 'https';
+  return new DataClient({ baseUrl: `${scheme}://${apiHostname}`, token: serviceKey });
 }
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -594,6 +640,159 @@ async function main(): Promise<void> {
       break;
     case 'tokens list':
       result = await client.listAccessTokens();
+      break;
+
+    // ---- Messaging: SMTP provider ----
+    case 'messaging smtp':
+      result = await client.messagingSmtp(need(rest[0], 'projectId'));
+      break;
+    case 'messaging smtp-set':
+      result = await client.saveMessagingSmtp(need(rest[0], 'projectId'), {
+        host: need(flags.host as string | undefined, '--host'),
+        port: Number(need(flags.port as string | undefined, '--port')) as 465 | 587,
+        tlsMode: need(flags.tls as string | undefined, '--tls') as 'tls' | 'starttls',
+        username: need(flags.username as string | undefined, '--username'),
+        password: need(flags.password as string | undefined, '--password'),
+        senderName: flags['sender-name'] as string | undefined,
+        senderEmail: need(flags['sender-email'] as string | undefined, '--sender-email'),
+        replyTo: flags['reply-to'] as string | undefined,
+      });
+      break;
+    case 'messaging smtp-verify':
+      result = await client.verifyMessagingSmtp(need(rest[0], 'projectId'));
+      break;
+    case 'messaging smtp-test':
+      result = await client.sendMessagingTestEmail(need(rest[0], 'projectId'), flags.recipient as string | undefined);
+      break;
+    case 'messaging smtp-rm':
+      result = await client.deleteMessagingSmtp(need(rest[0], 'projectId'));
+      break;
+
+    // ---- Messaging: branding ----
+    case 'messaging branding':
+      result = await client.messagingBranding(need(rest[0], 'projectId'));
+      break;
+    case 'messaging branding-set':
+      result = await client.saveMessagingBranding(need(rest[0], 'projectId'), {
+        appName: flags['app-name'] as string | undefined,
+        logoUrl: flags['logo-url'] as string | undefined,
+        brandColor: flags['brand-color'] as string | undefined,
+        headerText: flags['header-text'] as string | undefined,
+        footerText: flags['footer-text'] as string | undefined,
+        websiteUrl: flags['website-url'] as string | undefined,
+        supportEmail: flags['support-email'] as string | undefined,
+      });
+      break;
+    case 'messaging branding-rm':
+      result = await client.deleteMessagingBranding(need(rest[0], 'projectId'));
+      break;
+
+    // ---- Messaging: templates ----
+    case 'messaging system-templates':
+      result = await client.listMessagingSystemTemplates(need(rest[0], 'projectId'));
+      break;
+    case 'messaging templates':
+      result = await client.listEmailTemplates(need(rest[0], 'projectId'));
+      break;
+    case 'messaging template-get':
+      result = await client.getEmailTemplate(need(rest[0], 'projectId'), need(rest[1], 'template id or key'));
+      break;
+    case 'messaging template-create':
+      result = await client.createEmailTemplate(need(rest[0], 'projectId'), {
+        key: need(flags.key as string | undefined, '--key'),
+        name: need(flags.name as string | undefined, '--name'),
+        subject: need(flags.subject as string | undefined, '--subject'),
+        text: need(flags.text as string | undefined, '--text'),
+        html: flags.html as string | undefined,
+      });
+      break;
+    case 'messaging template-update':
+      result = await client.updateEmailTemplate(need(rest[0], 'projectId'), need(rest[1], 'template id or key'), {
+        name: flags.name as string | undefined,
+        subject: flags.subject as string | undefined,
+        text: flags.text as string | undefined,
+        html: flags.html as string | undefined,
+      });
+      break;
+    case 'messaging template-rm':
+      result = await client.deleteEmailTemplate(need(rest[0], 'projectId'), need(rest[1], 'template id or key'));
+      break;
+    case 'messaging template-duplicate':
+      result = await client.duplicateEmailTemplate(
+        need(rest[0], 'projectId'), need(rest[1], 'template id or key'),
+        need(flags.key as string | undefined, '--key'),
+      );
+      break;
+    case 'messaging template-preview':
+      result = await client.previewEmailTemplate(
+        need(rest[0], 'projectId'), need(rest[1], 'template id or key'),
+        flags.variables ? (jsonFlag(flags, 'variables') as Record<string, string | number | boolean>) : undefined,
+      );
+      break;
+    case 'messaging template-test':
+      result = await client.testEmailTemplate(need(rest[0], 'projectId'), need(rest[1], 'template id or key'), {
+        recipient: flags.recipient as string | undefined,
+        variables: flags.variables ? (jsonFlag(flags, 'variables') as Record<string, string | number | boolean>) : undefined,
+      });
+      break;
+
+    // ---- Messaging: data plane (project SECRET key) ----
+    case 'messaging send':
+    case 'messaging messages':
+    case 'messaging message': {
+      const project = await client.getProject(need(rest[0], 'projectId'));
+      const data = messagingDataClient(project.apiHostname);
+      if (sub === 'send') {
+        const template = flags.template as string | undefined;
+        result = await data.sendEmail({
+          to: addressList(need(flags.to as string | undefined, '--to')),
+          cc: flags.cc ? addressList(flags.cc as string) : undefined,
+          bcc: flags.bcc ? addressList(flags.bcc as string) : undefined,
+          ...(template
+            ? { template }
+            : {
+                subject: need(flags.subject as string | undefined, '--subject'),
+                text: need(flags.text as string | undefined, '--text'),
+              }),
+          variables: flags.variables ? (jsonFlag(flags, 'variables') as Record<string, string | number | boolean>) : undefined,
+          idempotencyKey: flags['idempotency-key'] as string | undefined,
+        });
+      } else if (sub === 'messages') {
+        result = await data.listMessages({
+          status: flags.status as 'queued' | 'processing' | 'accepted' | 'failed' | 'unknown' | 'cancelled' | undefined,
+          limit: numFlag(flags, 'limit'),
+        });
+      } else {
+        result = await data.getMessage(need(rest[1], 'messageId'));
+      }
+      break;
+    }
+
+    // ---- Notifications ----
+    case 'notifications list':
+      result = await client.listNotifications({
+        category: flags.category as string | undefined,
+        unread: boolFlag(flags, 'unread'),
+        limit: numFlag(flags, 'limit'),
+      });
+      break;
+    case 'notifications unread':
+      result = await client.notificationsUnreadCount();
+      break;
+    case 'notifications read':
+      result = await client.markNotificationRead(need(rest[0], 'notificationId'));
+      break;
+    case 'notifications read-all':
+      result = await client.markAllNotificationsRead();
+      break;
+    case 'notifications preferences':
+      result = await client.notificationPreferences();
+      break;
+    case 'notifications preference':
+      result = await client.updateNotificationPreference(need(rest[0], 'category'), {
+        ...(flags.email !== undefined ? { emailEnabled: boolFlag(flags, 'email') } : {}),
+        ...(flags.inapp !== undefined ? { inappEnabled: boolFlag(flags, 'inapp') } : {}),
+      });
       break;
     default:
       throw new Error(`Unknown command "${positional.join(' ')}". Run "cubibase --help".`);

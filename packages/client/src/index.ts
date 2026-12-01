@@ -14,4 +14,12 @@ export {
   type CreateFunctionInput,
   type UpdateFunctionInput,
 } from './control.js';
-export { DataClient, type DataClientOptions, type ListOptions } from './data.js';
+export {
+  DataClient,
+  type DataClientOptions,
+  type ListOptions,
+  type SendEmailInput,
+  type SendEmailResult,
+  type EmailMessage,
+  type MessageRecipient,
+} from './data.js';
