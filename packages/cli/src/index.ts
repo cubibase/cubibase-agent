@@ -108,7 +108,8 @@ Messaging (project email: SMTP provider, branding, templates):
   messaging template-duplicate <projectId> <idOrKey> --key <newKey>
   messaging template-preview <projectId> <idOrKey> [--variables '<json object>']
   messaging template-test <projectId> <idOrKey> [--recipient <email>] [--variables '<json object>']
-  messaging send <projectId> --to <email[,email...]> --subject '<s>' --text '<body>' [--cc <emails>] [--bcc <emails>] [--template <key> --variables '<json>'] [--idempotency-key <k>]
+  messaging send <projectId> --to <email[,email...]> --subject '<s>' --text '<body>' [--cc <emails>] [--bcc <emails>] [--template <key> --variables '<json>'] [--attach <bucket>/<path>[=<filename>] ...] [--idempotency-key <k>]
+    (--attach references an object already in project Storage, e.g. --attach documents/invoices/2026-11.pdf=invoice.pdf; repeat up to 5; 10 MB/file, 20 MB total; requires SMTP)
   messaging messages <projectId> [--status queued|processing|accepted|failed|unknown|cancelled] [--limit N]
   messaging message <projectId> <messageId>
   (send/messages/message use the project SECRET key: CUBIBASE_SERVICE_KEY=cb_sec_...; without SMTP only verified team members can receive mail)
@@ -145,6 +146,7 @@ function parseArgs(argv: string[]): ParsedArgs {
         flags[key] = next;
         i++;
         if (key === 'filter') (multi.filter ??= []).push(next);
+        if (key === 'attach') (multi.attach ??= []).push(next);
       }
     } else {
       positional.push(arg);
@@ -189,6 +191,28 @@ function sourceFlag(flags: ParsedArgs['flags']): string | undefined {
 function addressList(value: string): string | string[] {
   const parts = value.split(',').map((part) => part.trim()).filter(Boolean);
   return parts.length === 1 ? parts[0]! : parts;
+}
+
+/**
+ * --attach <bucket>/<path>[=<filename>] (repeatable). References an object
+ * already in project Storage; the engine reads the bytes at delivery.
+ */
+function parseAttachFlags(values: string[] | undefined): Array<{ bucket: string; path: string; filename?: string }> | undefined {
+  if (!values?.length) return undefined;
+  return values.map((value) => {
+    const eq = value.indexOf('=');
+    const ref = eq >= 0 ? value.slice(0, eq) : value;
+    const filename = eq >= 0 ? value.slice(eq + 1) : undefined;
+    const slash = ref.indexOf('/');
+    if (slash < 1 || slash === ref.length - 1) {
+      throw new Error(`--attach expects <bucket>/<path>[=<filename>], got "${value}"`);
+    }
+    return {
+      bucket: ref.slice(0, slash),
+      path: ref.slice(slash + 1),
+      ...(filename ? { filename } : {}),
+    };
+  });
 }
 
 /** Messaging data-plane client: the project SECRET key, never a PAT. */
@@ -755,6 +779,7 @@ async function main(): Promise<void> {
                 text: need(flags.text as string | undefined, '--text'),
               }),
           variables: flags.variables ? (jsonFlag(flags, 'variables') as Record<string, string | number | boolean>) : undefined,
+          attachments: parseAttachFlags(multi.attach),
           idempotencyKey: flags['idempotency-key'] as string | undefined,
         });
       } else if (sub === 'messages') {

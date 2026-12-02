@@ -39,7 +39,7 @@ Headers: `apikey: cb_pub_…` (or `cb_sec_…`) + `Authorization: Bearer <user J
 - Auth: POST `/auth/v1/signup`, POST `/auth/v1/token?grant_type=password|refresh_token|mfa`, GET `/auth/v1/user`
 - Storage: `/storage/v1/…` buckets, uploads, signed links
 - Functions: `/functions/{name}`
-- Messaging (SECRET key `cb_sec_…` only — publishable keys and end-user JWTs get 403 `service_key_required`): POST `/messaging/v1/email/send` `{to, cc?, bcc?, subject, text, html?}` or `{to, template, variables}` + optional `idempotencyKey`; GET `/messaging/v1/messages` (status/limit/offset), GET `/messaging/v1/messages/{id}`. Returns 202 with a queued message id; delivery is asynchronous. Per-recipient custom email quota; without SMTP only verified project team members can receive mail.
+- Messaging (SECRET key `cb_sec_…` only — publishable keys and end-user JWTs get 403 `service_key_required`): POST `/messaging/v1/email/send` `{to, cc?, bcc?, subject, text, html?}` or `{to, template, variables}` + optional `attachments: [{bucket, path, filename?}]` (Storage object references; bytes read server-side at delivery; max 5 files, 10 MB each, 20 MB total; requires SMTP) + optional `idempotencyKey`; GET `/messaging/v1/messages` (status/limit/offset), GET `/messaging/v1/messages/{id}`. Returns 202 with a queued message id; delivery is asynchronous. Per-recipient custom email quota; without SMTP only verified project team members can receive mail.
 
 ## Error envelope
 

@@ -56,6 +56,9 @@ cubibase messaging template-create <projectId> --key welcome_note --name Welcome
 cubibase messaging template-preview <projectId> welcome_note --variables '{"name":"Ada"}'
 CUBIBASE_SERVICE_KEY=cb_sec_... cubibase messaging send <projectId> \
   --to ada@example.com --template welcome_note --variables '{"name":"Ada"}' --idempotency-key welcome-ada-1
+CUBIBASE_SERVICE_KEY=cb_sec_... cubibase messaging send <projectId> \
+  --to ada@example.com --subject 'Your invoice' --text 'Invoice attached.' \
+  --attach documents/invoices/2026-11.pdf=invoice.pdf
 CUBIBASE_SERVICE_KEY=cb_sec_... cubibase messaging messages <projectId> --status failed
 
 # Notifications (your account notification center)

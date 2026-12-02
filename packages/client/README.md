@@ -56,7 +56,18 @@ const sent = await data.sendEmail({
 // or: data.messaging.email.send(...) — thin alias namespace
 const message = await data.getMessage(sent.id);   // poll until accepted/failed
 const { messages } = await data.listMessages({ status: 'failed', limit: 20 });
+
+// Storage attachments: upload the file first (control client), then reference it.
+await control.uploadFile(projectId, { bucket: 'documents', path: 'invoices/2026-11.pdf', content: pdfBytes, mimeType: 'application/pdf' });
+await data.sendEmail({
+  to: 'ada@example.com',
+  subject: 'Your invoice',
+  text: 'Please find your invoice attached.',
+  attachments: [{ bucket: 'documents', path: 'invoices/2026-11.pdf', filename: 'invoice.pdf' }],
+});
 ```
+
+Attachments are Storage references, never inline bytes: CubiBase reads the object server-side at delivery. Limits: 5 files, 10 MB each, 20 MB combined; objects must exist and be ready in the same project. Sending attachments requires a configured SMTP provider (the restricted testing provider cannot carry them).
 
 Publishable keys and end-user JWTs are rejected (`403 service_key_required`). Without a configured SMTP provider, recipients must be verified project team members (restricted testing provider). Each accepted recipient counts against the organization's custom email quota; Authentication emails are separate and included.
 

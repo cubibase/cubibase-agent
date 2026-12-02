@@ -53,6 +53,20 @@ describe('DataClient messaging', () => {
     expect(new URL(calls[2]!.url).searchParams.get('status')).toBe('failed');
   });
 
+  test('sendEmail forwards storage attachment references verbatim', async () => {
+    const { calls, fetchImpl } = stubFetch([
+      { match: '/messaging/v1/email/send', status: 202, body: { id: 'm3', status: 'queued', recipients: 1, duplicate: false } },
+    ]);
+    const data = new DataClient({ baseUrl: 'https://app.api.example.com', token: 'cb_sec_x', fetchImpl });
+    await data.sendEmail({
+      to: 'a@example.com', subject: 'Invoice', text: 'Attached.',
+      attachments: [{ bucket: 'documents', path: 'invoices/2026-11.pdf', filename: 'invoice.pdf' }],
+    });
+    expect(JSON.parse(calls[0]!.body!)).toMatchObject({
+      attachments: [{ bucket: 'documents', path: 'invoices/2026-11.pdf', filename: 'invoice.pdf' }],
+    });
+  });
+
   test('messaging alias namespace mirrors the flat methods', async () => {
     const { fetchImpl } = stubFetch([
       { match: '/messaging/v1/email/send', status: 202, body: { id: 'm2', status: 'queued', recipients: 2, duplicate: false } },
@@ -128,6 +142,27 @@ describe('MCP messaging group', () => {
     });
     expect(result.isError).toBe(true);
     expect(JSON.parse((result.content as Array<{ text: string }>)[0]!.text).code).toBe('service_key_required');
+    await client.close(); await server.close();
+  });
+
+  test('cubibase_send_email passes storage attachments through to the data plane', async () => {
+    const { calls, fetchImpl } = stubFetch([
+      { match: '/v1/projects/p1', body: { id: 'p1', apiHostname: 'app.api.example.com' } },
+      { match: '/messaging/v1/email/send', status: 202, body: { id: 'm4', status: 'queued', recipients: 1, duplicate: false } },
+    ]);
+    const { client, server } = await connect({ token: 't', serviceKey: 'cb_sec_x', baseUrl: 'https://api.example.com', fetchImpl });
+    const result = await client.callTool({
+      name: 'cubibase_send_email',
+      arguments: {
+        projectId: 'p1', to: 'a@example.com', subject: 'Invoice', text: 'Attached.',
+        attachments: [{ bucket: 'documents', path: 'invoices/2026-11.pdf' }],
+      },
+    });
+    expect(result.isError).toBeFalsy();
+    const send = calls.find((c) => c.url.includes('/messaging/v1/email/send'))!;
+    expect(JSON.parse(send.body!)).toMatchObject({
+      attachments: [{ bucket: 'documents', path: 'invoices/2026-11.pdf' }],
+    });
     await client.close(); await server.close();
   });
 

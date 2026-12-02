@@ -25,8 +25,24 @@ export interface SendEmailInput {
   template?: string;
   /** Values for the template's {{variables}} (strings, numbers, booleans). */
   variables?: Record<string, string | number | boolean>;
+  /**
+   * Storage attachments: references to objects in THIS project's Storage.
+   * CubiBase reads the bytes server-side at delivery — upload the file
+   * first (client.storage), then reference bucket + path here. Limits:
+   * 5 files, 10 MB each, 20 MB total. Requires a configured SMTP provider.
+   */
+  attachments?: EmailAttachmentInput[];
   /** Replays return the original message id without re-sending or re-charging. */
   idempotencyKey?: string;
+}
+
+export interface EmailAttachmentInput {
+  /** Bucket name (or id) in this project. */
+  bucket: string;
+  /** Logical object path, e.g. "invoices/2026-11.pdf". Must be ready (uploaded). */
+  path: string;
+  /** Display filename in the email; defaults to the path's basename. */
+  filename?: string;
 }
 
 export interface SendEmailResult {

@@ -27,6 +27,8 @@ export interface CubiBaseMcpOptions {
    * CUBIBASE_FEATURES=database,storage). Default: all groups.
    */
   features?: FeatureGroup[];
+  /** Test seam: custom fetch for the underlying clients. */
+  fetchImpl?: typeof fetch;
 }
 
 type ToolResult = {
@@ -61,7 +63,7 @@ function fail(err: unknown): ToolResult {
  * storage, functions, messaging, data, observability, docs).
  */
 export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer {
-  const control = new ControlClient({ baseUrl: options.baseUrl, token: options.token });
+  const control = new ControlClient({ baseUrl: options.baseUrl, token: options.token, fetchImpl: options.fetchImpl });
   const server = new McpServer({ name: 'cubibase', version: '0.2.6' });
   const enabled = new Set<FeatureGroup>(options.features?.length ? options.features : FEATURE_GROUPS);
   const readOnly = options.readOnly === true;
@@ -93,6 +95,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
     return new DataClient({
       baseUrl: `${scheme}://${project.apiHostname}`,
       token: options.serviceKey,
+      fetchImpl: options.fetchImpl,
     });
   }
 
@@ -781,7 +784,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
     ok(await control.previewEmailTemplate(id as string, template as string, variables as Record<string, string | number | boolean> | undefined)));
 
   tool('cubibase_send_email', 'messaging', 'write', {
-    description: 'Send a custom transactional email over the project data plane as the service actor (requires CUBIBASE_SERVICE_KEY). Returns a queued message id — poll cubibase_get_message for delivery. To/CC/BCC are deduped; each recipient counts against the org custom email quota. Provide template+variables OR subject+text (raw HTML rejected). Without SMTP, recipients must be verified project team members. idempotencyKey replays return the original message without re-charging.',
+    description: 'Send a custom transactional email over the project data plane as the service actor (requires CUBIBASE_SERVICE_KEY). Returns a queued message id — poll cubibase_get_message for delivery. To/CC/BCC are deduped; each recipient counts against the org custom email quota. Provide template+variables OR subject+text (raw HTML rejected). Without SMTP, recipients must be verified project team members. idempotencyKey replays return the original message without re-charging. attachments reference objects already in project Storage (upload first with cubibase_storage tools): { bucket, path, filename? } — CubiBase reads the bytes server-side at delivery; max 5 files, 10 MB each, 20 MB total; requires a configured SMTP provider.',
     inputSchema: {
       projectId,
       to: z.union([z.string(), z.array(z.string()).min(1)]),
@@ -791,6 +794,11 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
       text: z.string().optional(),
       template: z.string().optional().describe('Custom template key (mutually exclusive with subject/text)'),
       variables: z.record(z.union([z.string(), z.number(), z.boolean()])).optional(),
+      attachments: z.array(z.object({
+        bucket: z.string().describe('Bucket name in this project'),
+        path: z.string().describe('Logical object path, e.g. invoices/2026-11.pdf (must be uploaded/ready)'),
+        filename: z.string().optional().describe('Display filename in the email; defaults to the path basename'),
+      })).min(1).max(5).optional().describe('Storage attachment references — never inline bytes'),
       idempotencyKey: z.string().optional(),
     },
   }, async ({ projectId: id, ...input }) => {
