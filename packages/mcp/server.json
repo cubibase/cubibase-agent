@@ -10,20 +10,20 @@
     "id": "1469054735",
     "subfolder": "packages/mcp"
   },
-  "version": "0.2.5",
+  "version": "0.2.7",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@cubibasehq/mcp",
-      "version": "0.2.5",
+      "version": "0.2.7",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         {
           "name": "CUBIBASE_TOKEN",
-          "description": "Personal access token (cb_pat_...) from Console → Account → Access tokens. Scopes: read, write, admin.",
+          "description": "Personal access token (cb_pat_...) from Console \u2192 Account \u2192 Access tokens. Scopes: read, write, admin.",
           "isRequired": true,
           "isSecret": true,
           "format": "string"
