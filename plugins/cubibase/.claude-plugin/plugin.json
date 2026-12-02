@@ -1,0 +1,43 @@
+{
+  "name": "cubibase",
+  "displayName": "CubiBase",
+  "version": "0.2.7",
+  "description": "CubiBase MCP server and skill: create PostgreSQL projects, tables, RLS policies, storage, functions and messaging, and query data from Claude Code.",
+  "author": {
+    "name": "CubiBase",
+    "email": "support@cubibase.com",
+    "url": "https://cubibase.com"
+  },
+  "homepage": "https://cubibase.com/docs/agents",
+  "repository": "https://github.com/cubibase/cubibase-agent",
+  "license": "MIT",
+  "keywords": [
+    "postgres",
+    "backend",
+    "database",
+    "mcp",
+    "auth",
+    "storage",
+    "functions",
+    "messaging"
+  ],
+  "documentationUrl": "https://cubibase.com/docs/agents",
+  "supportUrl": "https://cubibase.com/contact",
+  "privacyPolicyUrl": "https://cubibase.com/privacy",
+  "termsOfServiceUrl": "https://cubibase.com/terms",
+  "userConfig": {
+    "cubibase_token": {
+      "type": "string",
+      "title": "CubiBase personal access token",
+      "description": "cb_pat_... token from the CubiBase Console: Account -> Access tokens. Use read scope to explore, write to build, admin only for destructive operations.",
+      "required": true,
+      "sensitive": true
+    },
+    "read_only": {
+      "type": "boolean",
+      "title": "Read-only mode",
+      "description": "Hide every mutating tool (safe exploration).",
+      "default": false
+    }
+  }
+}
