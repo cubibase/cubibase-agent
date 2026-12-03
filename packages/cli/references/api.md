@@ -22,7 +22,7 @@ Canonical, always-current sources:
 - Database objects: db-triggers (list/create/enable/drop), indexes (list/create/drop), types (enum/composite/labels), views (list/create/refresh/api-access/drop)
 - Data tools: listRows, insertRow, updateRow, deleteRow, runSql (read-only)
 - Storage: buckets CRUD, objects list/delete, uploads (presigned S3 POST + complete), sign (public/signed download URL), usage
-- Functions: CRUD, deployments (create/list/activate), secrets (set/delete), triggers (http/database/storage/schedule), test invocation, executions, templates, usage
+- Functions: CRUD, deployments (create/list/activate), secrets (set/delete), triggers (http/database/storage/schedule), test invocation, executions, templates, usage. Every function representation carries top-level `deploymentStatus` (`ready` | `not_deployed` — the active deployment) and `latestDeployment` (newest attempt, including failures); full history in `deployments`
 - Messaging (per project, `/v1/projects/{id}/messaging/…`): smtp (get/save/verify/test-email/delete; credentials write-only), branding (get/save/delete/preview), system-templates (protected auth templates, read-only + preview), templates (custom email templates: list/create/get/update/delete/duplicate/preview/test-email; logic-less `{{variables}}`, raw HTML rejected)
 - Notifications: `/v1/notifications` list/unread-count/read/read-all, preferences get + per-category email/inapp toggles; public `/public/v1/status` and `/public/v1/service-notices` (no auth)
 - Observability: requestLogs, auditLogs, usage, api-keys (list/create/revoke)

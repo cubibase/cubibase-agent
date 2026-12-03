@@ -3,7 +3,17 @@ import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { ControlClient, DataClient, CubiBaseError } from '@cubibasehq/client';
 
+/** Version from the CLI's own package.json (dist/../package.json); JSON output like every command. */
+function cliVersion(): string {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: string };
+  return pkg.version ?? 'unknown';
+}
+
 const HELP = `cubibase — CubiBase CLI (JSON output; built for humans and agents)
+
+Basics:
+  --version | -v | version          print {"version":"..."} (no token needed)
+  --help | -h                       this help
 
 Auth:
   CUBIBASE_TOKEN     personal access token (cb_pat_...) — create in console: Account → Access tokens
@@ -237,6 +247,11 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   if (argv.length === 0 || argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(HELP);
+    return;
+  }
+  // Version needs no token and no network; JSON like every other command.
+  if (argv.includes('--version') || argv.includes('-v') || argv[0] === 'version') {
+    process.stdout.write(`${JSON.stringify({ version: cliVersion() }, null, 2)}\n`);
     return;
   }
   const token = process.env.CUBIBASE_TOKEN;

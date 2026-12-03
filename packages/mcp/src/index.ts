@@ -64,7 +64,7 @@ function fail(err: unknown): ToolResult {
  */
 export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer {
   const control = new ControlClient({ baseUrl: options.baseUrl, token: options.token, fetchImpl: options.fetchImpl });
-  const server = new McpServer({ name: 'cubibase', version: '0.2.6' });
+  const server = new McpServer({ name: 'cubibase', version: '0.2.8' });
   const enabled = new Set<FeatureGroup>(options.features?.length ? options.features : FEATURE_GROUPS);
   const readOnly = options.readOnly === true;
 
@@ -548,7 +548,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
   }, async ({ projectId: id }) => ok(await control.listFunctions(id as string)));
 
   tool('cubibase_get_function', 'functions', 'read', {
-    description: 'Get one function by id or name, including source code, triggers, and secrets (names only).',
+    description: 'Get one function by id or name: source code, top-level deploymentStatus (ready|not_deployed), latestDeployment (newest attempt incl. failures), triggers, deployments history, and secrets (names only).',
     inputSchema: { projectId, function: z.string().describe('Function id or name') },
   }, async ({ projectId: id, function: fn }) => ok(await control.getFunction(id as string, fn as string)));
 
