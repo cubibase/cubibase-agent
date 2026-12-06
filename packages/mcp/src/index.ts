@@ -64,7 +64,7 @@ function fail(err: unknown): ToolResult {
  */
 export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer {
   const control = new ControlClient({ baseUrl: options.baseUrl, token: options.token, fetchImpl: options.fetchImpl });
-  const server = new McpServer({ name: 'cubibase', version: '0.2.8' });
+  const server = new McpServer({ name: 'cubibase', version: '0.2.9' });
   const enabled = new Set<FeatureGroup>(options.features?.length ? options.features : FEATURE_GROUPS);
   const readOnly = options.readOnly === true;
 
@@ -367,7 +367,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
       limit: z.number().int().min(1).max(1000).optional(),
       offset: z.number().int().min(0).optional(),
       order: z.string().optional().describe('column.asc or column.desc'),
-      filters: z.record(z.string()).optional().describe('e.g. { "status": "eq.active" }, { "status": "in.(active,trialing)" }, { "or": "(status.eq.active,status.eq.trialing)" }'),
+      filters: z.record(z.string(), z.string()).optional().describe('e.g. { "status": "eq.active" }, { "status": "in.(active,trialing)" }, { "or": "(status.eq.active,status.eq.trialing)" }'),
     },
   }, async ({ projectId: id, table: name, limit, offset, order, filters }) =>
     ok(await control.listRows(id as string, name as string, {
@@ -379,12 +379,12 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
 
   tool('cubibase_insert_row', 'database', 'write', {
     description: 'Insert a row into a public table as the sql role (console-grade).',
-    inputSchema: { projectId, table, values: z.record(z.unknown()) },
+    inputSchema: { projectId, table, values: z.record(z.string(), z.unknown()) },
   }, async ({ projectId: id, table: name, values }) => ok(await control.insertRow(id as string, name as string, values as Record<string, unknown>)));
 
   tool('cubibase_update_row', 'database', 'write', {
     description: 'Update one row by primary key as the sql role (console-grade).',
-    inputSchema: { projectId, table, id: z.string().describe('Primary key value'), values: z.record(z.unknown()) },
+    inputSchema: { projectId, table, id: z.string().describe('Primary key value'), values: z.record(z.string(), z.unknown()) },
   }, async ({ projectId: id, table: name, id: rowId, values }) =>
     ok(await control.updateRow(id as string, name as string, rowId as string, values as Record<string, unknown>)));
 
@@ -622,7 +622,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
       function: z.string(),
       kind: z.enum(['http', 'database', 'storage', 'schedule']),
       enabled: z.boolean().optional(),
-      config: z.record(z.unknown()).optional(),
+      config: z.record(z.string(), z.unknown()).optional(),
     },
   }, async ({ projectId: id, function: fn, ...input }) => ok(await control.createFunctionTrigger(id as string, fn as string, input as never)));
 
@@ -633,7 +633,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
       function: z.string(),
       triggerId: z.string(),
       enabled: z.boolean().optional(),
-      config: z.record(z.unknown()).optional(),
+      config: z.record(z.string(), z.unknown()).optional(),
     },
   }, async ({ projectId: id, function: fn, triggerId, ...input }) =>
     ok(await control.updateFunctionTrigger(id as string, fn as string, triggerId as string, input)));
@@ -650,9 +650,9 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
       function: z.string(),
       method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
       path: z.string().optional(),
-      headers: z.record(z.string()).optional(),
+      headers: z.record(z.string(), z.string()).optional(),
       body: z.string().nullable().optional(),
-      event: z.record(z.unknown()).nullable().optional().describe('Simulated database/storage/schedule event'),
+      event: z.record(z.string(), z.unknown()).nullable().optional().describe('Simulated database/storage/schedule event'),
     },
   }, async ({ projectId: id, function: fn, ...input }) => ok(await control.testFunction(id as string, fn as string, input as never)));
 
@@ -778,7 +778,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
     inputSchema: {
       projectId,
       template: z.string(),
-      variables: z.record(z.union([z.string(), z.number(), z.boolean()])).optional(),
+      variables: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
     },
   }, async ({ projectId: id, template, variables }) =>
     ok(await control.previewEmailTemplate(id as string, template as string, variables as Record<string, string | number | boolean> | undefined)));
@@ -793,7 +793,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
       subject: z.string().optional(),
       text: z.string().optional(),
       template: z.string().optional().describe('Custom template key (mutually exclusive with subject/text)'),
-      variables: z.record(z.union([z.string(), z.number(), z.boolean()])).optional(),
+      variables: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
       attachments: z.array(z.object({
         bucket: z.string().describe('Bucket name in this project'),
         path: z.string().describe('Logical object path, e.g. invoices/2026-11.pdf (must be uploaded/ready)'),
@@ -835,7 +835,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
       projectId,
       table,
       limit: z.number().int().min(1).max(1000).optional(),
-      filters: z.record(z.string()).optional().describe('column=op.value entries, e.g. { "status": "eq.active" }, { "status": "in.(a,b)" }, { "or": "(status.eq.a,status.eq.b)" }; not. prefix negates'),
+      filters: z.record(z.string(), z.string()).optional().describe('column=op.value entries, e.g. { "status": "eq.active" }, { "status": "in.(a,b)" }, { "or": "(status.eq.a,status.eq.b)" }; not. prefix negates'),
     },
   }, async ({ projectId: id, table: name, limit, filters }) => {
     const data = await dataClientFor(id as string);
@@ -844,7 +844,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
 
   tool('cubibase_data_rpc', 'data', 'write', {
     description: 'Call a public function over the Data API as the service actor (requires CUBIBASE_SERVICE_KEY).',
-    inputSchema: { projectId, name: z.string(), args: z.record(z.unknown()).optional() },
+    inputSchema: { projectId, name: z.string(), args: z.record(z.string(), z.unknown()).optional() },
   }, async ({ projectId: id, name, args }) => {
     const data = await dataClientFor(id as string);
     return ok(await data.rpc(name as string, (args as Record<string, unknown>) ?? {}));

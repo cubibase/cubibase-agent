@@ -1,6 +1,6 @@
 {
   "name": "@cubibasehq/mcp",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "Model Context Protocol server for CubiBase: projects, schema, storage, functions, rows, SQL, logs, docs search, and Data API access for AI agents",
   "mcpName": "com.cubibase/mcp",
   "license": "MIT",
@@ -39,8 +39,8 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@cubibasehq/client": "0.2.8",
+    "@cubibasehq/client": "0.2.9",
     "@modelcontextprotocol/sdk": "^1.32.0",
-    "zod": "^3.24.0"
+    "zod": "^4.6.6"
   }
 }

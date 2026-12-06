@@ -1,6 +1,6 @@
 {
   "name": "@cubibasehq/cli",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "CubiBase CLI for developers and AI agents: projects, schema, rows, SQL, storage, functions, logs — JSON output by default",
   "license": "MIT",
   "type": "module",
@@ -30,6 +30,6 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@cubibasehq/client": "0.2.8"
+    "@cubibasehq/client": "0.2.9"
   }
 }
