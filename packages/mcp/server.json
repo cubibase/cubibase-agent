@@ -30,7 +30,7 @@
         },
         {
           "name": "CUBIBASE_SERVICE_KEY",
-          "description": "Optional project secret key (cb_sec_...) enabling Data API tools as the service actor. RLS still applies.",
+          "description": "Optional project secret key (cb_sec_...) enabling Data API and messaging send/read tools as the service actor. RLS still applies.",
           "isRequired": false,
           "isSecret": true,
           "format": "string"
@@ -49,7 +49,7 @@
         },
         {
           "name": "CUBIBASE_FEATURES",
-          "description": "Comma-separated tool groups: projects,database,storage,functions,data,observability,docs. Defaults to all.",
+          "description": "Comma-separated tool groups: projects,database,storage,functions,messaging,data,observability,docs. Defaults to all.",
           "isRequired": false,
           "format": "string"
         }
