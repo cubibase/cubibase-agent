@@ -175,7 +175,12 @@ export class DataClient {
 
   // ---- End-user auth -------------------------------------------------------
 
-  async signUp(input: { email: string; password: string; data?: Record<string, unknown> }): Promise<unknown> {
+  /**
+   * Creates an end user. Autoconfirm on (the default): the body is a session.
+   * Autoconfirm off: the body is `{ user, confirmationRequired: true }` with no
+   * accessToken or refreshToken. Confirm via POST /auth/v1/verify, then sign in.
+   */
+  async signUp(input: { email: string; password: string; data?: Record<string, unknown>; redirectTo?: string }): Promise<unknown> {
     return this.http.request('/auth/v1/signup', { method: 'POST', body: input });
   }
 

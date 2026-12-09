@@ -74,7 +74,27 @@ Typical setup order: create project → wait for provisioning (poll GET /v1/proj
 
 - The app sends `apikey: cb_pub_…` (publishable key, safe for clients) plus an end-user JWT from `/auth/v1/token?grant_type=password`.
 - For trusted server/agent access, create a secret key (`cb_sec_…`) in Console → project → API keys. It acts as the service actor: `cubibase.role = 'service'`, empty user id, **RLS still applies**. Grant it access with an explicit policy, e.g. USING `cubibase.current_role() = 'service'`. Never put a secret key in client code.
-- End-user auth: POST /auth/v1/signup, POST /auth/v1/token (password, refresh_token, mfa grants), GET /auth/v1/user. Refresh tokens rotate on every use.
+- End-user auth: POST /auth/v1/signup, POST /auth/v1/token (password, refresh_token, mfa, otp grants), GET /auth/v1/user. Refresh tokens rotate on every use. Signup returns a session only while email autoconfirm is on. Follow the next section before writing a client.
+
+## End-user email confirmation (autoconfirm off)
+
+Email autoconfirm is on by default (Console → Authentication → Providers). Signup then returns a session: `user`, `accessToken`, `refreshToken`, `tokenType: "Bearer"`, `expiresIn`. Also handle the confirmation shape below. A client that always requires `accessToken` and `refreshToken` on a 201 breaks as soon as autoconfirm is turned off.
+
+When autoconfirm is off:
+
+1. `POST /auth/v1/signup` with `{ email, password, data?, redirectTo? }` still returns **201**. The body is `{ user, confirmationRequired: true }`. `user.emailVerifiedAt` is null. `accessToken` and `refreshToken` are absent. Show a "check your email" screen. Do not save a session and do not open the signed-in app.
+2. Send `redirectTo` only when it is on the project's redirect allowlist (Auth → Providers, the same list as OAuth). The email button opens `{redirectTo}?type=signup&token=…`. Read those query params and `POST /auth/v1/verify` with `{ token, type: "signup" }`.
+3. Omit `redirectTo` and the button opens `GET https://{slug}.api.cubibase.com/auth/v1/verify?type=signup&token=…`.
+   - The project has an allowlisted redirect: that GET responds **302** to the first allowlisted URL with the same `token` and `type`. The token stays unused, because mail scanners prefetch links. The app POSTs it to `/auth/v1/verify`.
+   - The project has no allowlisted redirect: that GET confirms the address and returns `{ verified: true, email }`.
+4. `POST /auth/v1/verify` returns `{ verified: true, email }` and no tokens. After either confirm path, call `POST /auth/v1/token?grant_type=password` and store that session.
+5. Password sign-in before confirmation returns **403** `email_not_confirmed`. Stay on the confirm screen.
+6. Resend with `POST /auth/v1/resend` `{ email, redirectTo? }`. The response is `{ sent: true }` for unknown addresses too. **429** `email_cooldown` means wait (`details.retryAfterSeconds`, default 60). **429** `email_rate_limited` means the address, project, or IP cap was hit. **400** `autoconfirm_enabled` means this project still autoconfirms — do not call resend.
+7. Signing up again with the same email returns **409** `user_exists`. Sign in. `email_not_confirmed` means the account is still waiting on the link — offer resend.
+8. Converting an anonymous user with `PATCH /auth/v1/user` `{ email, password }` while autoconfirm is off keeps the current anonymous session and sends the confirmation email. Password sign-in stays blocked until the address is confirmed.
+9. Verify SMTP (Console → Messaging → SMTP, status `active`) before real users sign up. Until SMTP is verified, auth email is delivered only to verified project team members.
+
+The same lane covers password recovery (`POST /auth/v1/recover`, then `POST /auth/v1/reset-password` `{ token, password }`, link `type=recovery`), email OTP (`POST /auth/v1/otp`, then `grant_type=otp` with `{ email, token }` the 6-digit code), and email change (`PATCH /auth/v1/user` with a new email, link `type=email_change`, plus a notice to the old address). Confirming a link never signs the user in by itself.
 
 ## Messaging (transactional email)
 
