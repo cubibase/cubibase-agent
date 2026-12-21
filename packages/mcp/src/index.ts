@@ -203,6 +203,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
       table,
       name: z.string().describe('Policy name (snake_case)'),
       command: z.enum(['ALL', 'SELECT', 'INSERT', 'UPDATE', 'DELETE']).optional(),
+      roles: z.array(z.enum(['api', 'sql', 'owner'])).optional().describe('Default [api]. api = Data API, sql = Console, owner = the table owner that SECURITY DEFINER functions (e.g. trigger functions on auth.users) run as'),
       using: z.string().optional().describe('USING expression'),
       withCheck: z.string().optional().describe('WITH CHECK expression'),
     },
@@ -219,7 +220,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
   // ---- Schema: database triggers ----------------------------------------------
 
   tool('cubibase_list_db_triggers', 'database', 'read', {
-    description: 'List PostgreSQL triggers on public tables (not serverless Function triggers).',
+    description: 'List PostgreSQL triggers on public, custom-schema and auth tables, each with its schema (not serverless Function triggers).',
     inputSchema: { projectId },
   }, async ({ projectId: id }) => ok(await control.listDbTriggers(id as string)));
 
@@ -227,6 +228,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
     description: 'Create a PostgreSQL trigger calling an existing SQL/plpgsql function. TRUNCATE requires level STATEMENT; constraint triggers must be AFTER ROW.',
     inputSchema: {
       projectId,
+      schema: z.string().optional().describe('Table schema: public (default), one of your schemas, or auth. On auth tables (e.g. auth.users) the trigger must be AFTER and the function SECURITY DEFINER; the target table then needs an INSERT/UPDATE policy for the owner role'),
       table,
       name: z.string(),
       events: z.array(z.enum(['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'])).min(1),
@@ -240,16 +242,16 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
 
   tool('cubibase_set_db_trigger_enabled', 'database', 'write', {
     description: 'Enable or disable a PostgreSQL trigger without dropping it.',
-    inputSchema: { projectId, table, name: z.string(), enabled: z.boolean() },
-  }, async ({ projectId: id, table: name, name: trigger, enabled }) =>
-    ok(await control.setDbTriggerEnabled(id as string, name as string, trigger as string, enabled as boolean)));
+    inputSchema: { projectId, table, name: z.string(), enabled: z.boolean(), schema: z.string().optional().describe('Table schema (default public; auth for triggers on auth tables)') },
+  }, async ({ projectId: id, table: name, name: trigger, enabled, schema }) =>
+    ok(await control.setDbTriggerEnabled(id as string, name as string, trigger as string, enabled as boolean, schema as string | undefined)));
 
   tool('cubibase_drop_db_trigger', 'database', 'write', {
     description: 'Drop a PostgreSQL trigger.',
-    inputSchema: { projectId, table, name: z.string() },
-  }, async ({ projectId: id, table: name, name: trigger }) => {
-    await control.dropDbTrigger(id as string, name as string, trigger as string);
-    return ok({ dropped: true, table: name, trigger });
+    inputSchema: { projectId, table, name: z.string(), schema: z.string().optional().describe('Table schema (default public; auth for triggers on auth tables)') },
+  }, async ({ projectId: id, table: name, name: trigger, schema }) => {
+    await control.dropDbTrigger(id as string, name as string, trigger as string, schema as string | undefined);
+    return ok({ dropped: true, schema: schema ?? 'public', table: name, trigger });
   });
 
   // ---- Schema: indexes -----------------------------------------------------------
@@ -408,6 +410,8 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
       returnsSetof: z.boolean().optional(),
       language: z.enum(['sql', 'plpgsql']).optional(),
       volatility: z.enum(['IMMUTABLE', 'STABLE', 'VOLATILE']).optional(),
+      security: z.enum(['INVOKER', 'DEFINER']).optional().describe('Default INVOKER. DEFINER runs as the owner; required for trigger functions on auth tables'),
+      replace: z.boolean().optional().describe('CREATE OR REPLACE an existing function'),
       body: z.string(),
       apiExecute: z.boolean().optional(),
     },

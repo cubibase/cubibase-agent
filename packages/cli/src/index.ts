@@ -36,16 +36,16 @@ Database:
   rows update <projectId> <table> <id> --values '<json object>'
   rows delete <projectId> <table> <id>
   sql <projectId> '<read-only statement>'
-  rpc create <projectId> --name <fn> --return-type <type> --body '<sql>' [--args '<json array>'] [--language sql|plpgsql] [--setof] [--api-execute]
+  rpc create <projectId> --name <fn> --return-type <type> --body '<sql>' [--args '<json array>'] [--language sql|plpgsql] [--security INVOKER|DEFINER] [--replace] [--setof] [--api-execute]
   rpc drop <projectId> <name> [--args 'integer, text']
   exposure <projectId> <table> --select true|false --insert true|false --update true|false --delete true|false
   policies list <projectId>
-  policies create <projectId> --table <t> --name <p> [--command SELECT] [--using '<expr>'] [--with-check '<expr>']
+  policies create <projectId> --table <t> --name <p> [--command SELECT] [--roles api,sql,owner] [--using '<expr>'] [--with-check '<expr>']
   policies drop <projectId> <table> <policy>
   triggers list <projectId>
-  triggers create <projectId> --table <t> --name <tr> --events INSERT,UPDATE --function <fn> [--timing BEFORE|AFTER] [--level ROW|STATEMENT]
-  triggers enable <projectId> <table> <trigger> --enabled true|false
-  triggers drop <projectId> <table> <trigger>
+  triggers create <projectId> --table <t> --name <tr> --events INSERT,UPDATE --function <fn> [--schema public|<schema>|auth] [--timing BEFORE|AFTER] [--level ROW|STATEMENT]
+  triggers enable <projectId> <table> <trigger> --enabled true|false [--schema <schema>]
+  triggers drop <projectId> <table> <trigger> [--schema <schema>]
   indexes list <projectId>
   indexes create <projectId> --table <t> --name <idx> [--columns '<json array>'] [--method btree] [--unique] [--expression '<expr>'] [--where '<expr>']
   indexes drop <projectId> <name>
@@ -165,6 +165,9 @@ function parseArgs(argv: string[]): ParsedArgs {
   return { positional, flags, multi };
 }
 
+/** Commands matched on their first word alone (see the dispatch switch). */
+const SINGLE_WORD_COMMANDS = new Set(['sql', 'exposure', 'whoami', 'usage', 'additional-usage']);
+
 function need(value: string | undefined, what: string): string {
   if (!value) throw new Error(`Missing ${what}. Run "cubibase --help".`);
   return value;
@@ -262,8 +265,11 @@ async function main(): Promise<void> {
   const { positional, flags, multi } = parseArgs(argv);
   const [command, sub, ...rest] = positional;
 
+  // Single-word commands take their arguments straight after the command
+  // (`sql <projectId> '<statement>'`), so their key must not include `sub`.
+  const key = SINGLE_WORD_COMMANDS.has(command ?? '') ? command! : `${command} ${sub ?? ''}`.trim();
   let result: unknown;
-  switch (`${command} ${sub ?? ''}`.trim()) {
+  switch (key) {
     case 'whoami':
       result = await client.me();
       break;
@@ -349,18 +355,20 @@ async function main(): Promise<void> {
       result = await client.runSql(need(sub, 'projectId'), need(rest.join(' '), 'SQL statement'));
       break;
     case 'rpc create':
-      result = await client.createSqlFunction(need(sub, 'projectId'), {
+      result = await client.createSqlFunction(need(rest[0], 'projectId'), {
         name: need(flags.name as string | undefined, '--name'),
         returnType: need(flags['return-type'] as string | undefined, '--return-type'),
         body: need(flags.body as string | undefined, '--body'),
         arguments: flags.args ? (jsonFlag(flags, 'args') as Array<{ name: string; type: string }>) : undefined,
         language: flags.language as 'sql' | 'plpgsql' | undefined,
+        security: flags.security as 'INVOKER' | 'DEFINER' | undefined,
+        replace: flags.replace === undefined ? undefined : boolFlag(flags, 'replace'),
         returnsSetof: boolFlag(flags, 'setof'),
         apiExecute: boolFlag(flags, 'api-execute'),
       });
       break;
     case 'rpc drop':
-      await client.dropSqlFunction(need(sub, 'projectId'), need(rest[0], 'function name'), flags.args as string | undefined);
+      await client.dropSqlFunction(need(rest[0], 'projectId'), need(rest[1], 'function name'), flags.args as string | undefined);
       result = { dropped: true };
       break;
     case 'exposure':
@@ -381,6 +389,7 @@ async function main(): Promise<void> {
         table: need(flags.table as string | undefined, '--table'),
         name: need(flags.name as string | undefined, '--name'),
         command: flags.command as string | undefined,
+        roles: typeof flags.roles === 'string' ? (flags.roles.split(',') as Array<'api' | 'sql' | 'owner'>) : undefined,
         using: flags.using as string | undefined,
         withCheck: flags['with-check'] as string | undefined,
       });
@@ -396,6 +405,7 @@ async function main(): Promise<void> {
       break;
     case 'triggers create':
       result = await client.createDbTrigger(need(rest[0], 'projectId'), {
+        schema: flags.schema as string | undefined,
         table: need(flags.table as string | undefined, '--table'),
         name: need(flags.name as string | undefined, '--name'),
         events: need(flags.events as string | undefined, '--events').split(',') as Array<'INSERT' | 'UPDATE' | 'DELETE' | 'TRUNCATE'>,
@@ -408,10 +418,13 @@ async function main(): Promise<void> {
     case 'triggers enable':
       result = await client.setDbTriggerEnabled(
         need(rest[0], 'projectId'), need(rest[1], 'table'), need(rest[2], 'trigger'), boolFlag(flags, 'enabled', true),
+        flags.schema as string | undefined,
       );
       break;
     case 'triggers drop':
-      await client.dropDbTrigger(need(rest[0], 'projectId'), need(rest[1], 'table'), need(rest[2], 'trigger'));
+      await client.dropDbTrigger(
+        need(rest[0], 'projectId'), need(rest[1], 'table'), need(rest[2], 'trigger'), flags.schema as string | undefined,
+      );
       result = { dropped: true };
       break;
 

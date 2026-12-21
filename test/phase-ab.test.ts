@@ -121,6 +121,24 @@ describe('ControlClient schema extras', () => {
     ]);
     expect(JSON.parse(calls[0]!.body!)).toEqual({ values: { title: 'x' } });
   });
+
+  test('triggers on auth tables carry the schema; enable/drop send ?schema=', async () => {
+    const { calls, fetchImpl } = stubFetch([{ match: '/v1/', body: { ok: true } }]);
+    const client = new ControlClient({ baseUrl: 'https://api.example.com', token: 't', fetchImpl });
+    await client.createDbTrigger('p1', {
+      schema: 'auth', table: 'users', name: 'on_signup', events: ['INSERT'], timing: 'AFTER', function: 'handle_new_user',
+    });
+    await client.setDbTriggerEnabled('p1', 'users', 'on_signup', false, 'auth');
+    await client.dropDbTrigger('p1', 'users', 'on_signup', 'auth');
+    await client.dropDbTrigger('p1', 'notes', 'audit');
+    expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}${new URL(c.url).search}`)).toEqual([
+      'POST /v1/projects/p1/db-triggers',
+      'POST /v1/projects/p1/tables/users/triggers/on_signup/enabled?schema=auth',
+      'DELETE /v1/projects/p1/tables/users/triggers/on_signup?schema=auth',
+      'DELETE /v1/projects/p1/tables/notes/triggers/audit',
+    ]);
+    expect(JSON.parse(calls[0]!.body!)).toMatchObject({ schema: 'auth', table: 'users' });
+  });
 });
 
 async function connect(options: Parameters<typeof createCubiBaseMcpServer>[0]) {

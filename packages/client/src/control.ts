@@ -206,7 +206,15 @@ export class ControlClient {
 
   createPolicy(
     projectId: string,
-    input: { table: string; name: string; command?: string; roles?: string[]; using?: string; withCheck?: string },
+    input: {
+      table: string;
+      name: string;
+      command?: string;
+      /** api (Data API), sql (Console), owner (table owner: SECURITY DEFINER functions, e.g. auth trigger functions). */
+      roles?: Array<'api' | 'sql' | 'owner'>;
+      using?: string;
+      withCheck?: string;
+    },
   ): Promise<unknown> {
     return this.req(`/v1/projects/${encodeURIComponent(projectId)}/policies`, { method: 'POST', body: input });
   }
@@ -227,6 +235,8 @@ export class ControlClient {
   createDbTrigger(
     projectId: string,
     input: {
+      /** public (default), a custom schema, or auth (AFTER only, SECURITY DEFINER function). */
+      schema?: string;
       table: string;
       name: string;
       events: Array<'INSERT' | 'UPDATE' | 'DELETE' | 'TRUNCATE'>;
@@ -243,17 +253,23 @@ export class ControlClient {
     return this.req(`/v1/projects/${encodeURIComponent(projectId)}/db-triggers`, { method: 'POST', body: input });
   }
 
-  setDbTriggerEnabled(projectId: string, table: string, trigger: string, enabled: boolean): Promise<unknown> {
+  setDbTriggerEnabled(
+    projectId: string,
+    table: string,
+    trigger: string,
+    enabled: boolean,
+    schema?: string,
+  ): Promise<unknown> {
     return this.req(
       `/v1/projects/${encodeURIComponent(projectId)}/tables/${encodeURIComponent(table)}/triggers/${encodeURIComponent(trigger)}/enabled`,
-      { method: 'POST', body: { enabled } },
+      { method: 'POST', body: { enabled }, query: { schema } },
     );
   }
 
-  dropDbTrigger(projectId: string, table: string, trigger: string): Promise<void> {
+  dropDbTrigger(projectId: string, table: string, trigger: string, schema?: string): Promise<void> {
     return this.req(
       `/v1/projects/${encodeURIComponent(projectId)}/tables/${encodeURIComponent(table)}/triggers/${encodeURIComponent(trigger)}`,
-      { method: 'DELETE' },
+      { method: 'DELETE', query: { schema } },
     );
   }
 
@@ -382,6 +398,10 @@ export class ControlClient {
       returnsSetof?: boolean;
       language?: 'sql' | 'plpgsql';
       volatility?: 'IMMUTABLE' | 'STABLE' | 'VOLATILE';
+      /** DEFINER runs the function as its owner (required for triggers on auth tables). */
+      security?: 'INVOKER' | 'DEFINER';
+      /** CREATE OR REPLACE an existing function. */
+      replace?: boolean;
       body: string;
       apiExecute?: boolean;
     },
