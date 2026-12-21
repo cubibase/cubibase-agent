@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires network access to cubibase.com and api.cubibase.com. Node.js 20+ for the MCP/CLI packages; any HTTP client works.
 metadata:
   author: cubibase
-  version: "1.0"
+  version: "1.1"
   homepage: https://cubibase.com
 ---
 
@@ -58,6 +58,7 @@ npx -y @cubibasehq/cli tables create <projectId> --name notes \
   --rls-user-column user_id
 npx -y @cubibasehq/cli exposure <projectId> notes --select true --insert true --update true --delete true
 npx -y @cubibasehq/cli rows list <projectId> notes --limit 10
+npx -y @cubibasehq/cli sql <projectId> 'select count(*) from notes'
 npx -y @cubibasehq/cli storage create-bucket <projectId> --name avatars --public true
 npx -y @cubibasehq/cli storage upload <projectId> --bucket avatars --path u1.png --file ./u1.png
 npx -y @cubibasehq/cli functions create <projectId> --name hello --file ./hello.ts
@@ -75,6 +76,28 @@ Typical setup order: create project → wait for provisioning (poll GET /v1/proj
 - The app sends `apikey: cb_pub_…` (publishable key, safe for clients) plus an end-user JWT from `/auth/v1/token?grant_type=password`.
 - For trusted server/agent access, create a secret key (`cb_sec_…`) in Console → project → API keys. It acts as the service actor: `cubibase.role = 'service'`, empty user id, **RLS still applies**. Grant it access with an explicit policy, e.g. USING `cubibase.current_role() = 'service'`. Never put a secret key in client code.
 - End-user auth: POST /auth/v1/signup, POST /auth/v1/token (password, refresh_token, mfa, otp grants), GET /auth/v1/user. Refresh tokens rotate on every use. Signup returns a session only while email autoconfirm is on. Follow the next section before writing a client.
+
+## Run code when a user signs up (triggers on auth tables)
+
+To react to end-user changes, such as creating a `profiles` row for every signup, attach a PostgreSQL trigger to a CubiBase Auth table (`auth.users`, `auth.identities`, …). The rules:
+
+- The trigger must be **AFTER**. BEFORE triggers and constraint triggers are refused on auth tables.
+- The trigger function lives in `public`, returns `trigger`, and must be **SECURITY DEFINER**. The auth service performs the write, so the function has to run as the table owner.
+- Tables are created with RLS forced, so the owner is checked as well. Every table the function writes needs a policy for the **`owner`** role.
+- The trigger runs inside the auth write, so if the function fails, the signup fails. Keep it small. `ON CONFLICT` also needs a SELECT policy for `owner`.
+
+Steps (CLI shown; MCP takes the same fields: `security`, `roles`, `schema`):
+
+```bash
+npx -y @cubibasehq/cli tables create <projectId> --name profiles \
+  --columns '[{"name":"id","type":"uuid","primaryKey":true},{"name":"email","type":"text","nullable":true}]'
+npx -y @cubibasehq/cli rpc create <projectId> --name handle_new_user --return-type trigger --language plpgsql --security DEFINER \
+  --body 'BEGIN INSERT INTO public.profiles (id, email) VALUES (NEW.id, NEW.email); RETURN NULL; END;'
+npx -y @cubibasehq/cli policies create <projectId> --table profiles --name profiles_insert_from_auth --command INSERT --roles owner --with-check 'true'
+npx -y @cubibasehq/cli triggers create <projectId> --schema auth --table users --name on_auth_user_created --events INSERT --timing AFTER --function handle_new_user
+```
+
+Verify with a test signup (`POST /auth/v1/signup`), then `rows list <projectId> profiles`. Enable/disable/drop take the schema too: `triggers drop <projectId> users on_auth_user_created --schema auth`. vault, logs, cubibase and storage tables do not accept triggers.
 
 ## End-user email confirmation (autoconfirm off)
 

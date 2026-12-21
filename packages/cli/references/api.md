@@ -18,8 +18,8 @@ Canonical, always-current sources:
 
 `Authorization: Bearer $CUBIBASE_TOKEN`. Key operations (see OpenAPI for all):
 - Projects: listProjects, createProject, getProject, updateProject, getProvisioning, deleteProject
-- Schema: listTables, createTable, addColumn, dropColumn, setExposure, listPolicies, createPolicy, dropPolicy, createSqlFunction, dropSqlFunction
-- Database objects: db-triggers (list/create/enable/drop), indexes (list/create/drop), types (enum/composite/labels), views (list/create/refresh/api-access/drop)
+- Schema: listTables, createTable, addColumn, dropColumn, setExposure, listPolicies, createPolicy (roles `api` | `sql` | `owner`; `owner` = the table owner that SECURITY DEFINER functions run as), dropPolicy, createSqlFunction (`security: INVOKER|DEFINER`, `replace`), dropSqlFunction
+- Database objects: db-triggers (list/create/enable/drop; create takes `schema`: `public` default, a custom schema, or `auth`; on auth tables AFTER only with a SECURITY DEFINER function; enable/drop take `?schema=`), indexes (list/create/drop), types (enum/composite/labels), views (list/create/refresh/api-access/drop)
 - Data tools: listRows, insertRow, updateRow, deleteRow, runSql (read-only)
 - Storage: buckets CRUD, objects list/delete, uploads (presigned S3 POST + complete), sign (public/signed download URL), usage
 - Functions: CRUD, deployments (create/list/activate), secrets (set/delete), triggers (http/database/storage/schedule), test invocation, executions, templates, usage. Every function representation carries top-level `deploymentStatus` (`ready` | `not_deployed` — the active deployment) and `latestDeployment` (newest attempt, including failures); full history in `deployments`
