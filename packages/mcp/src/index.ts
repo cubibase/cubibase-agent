@@ -438,11 +438,11 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
   }, async ({ projectId: id }) => ok(await control.listBuckets(id as string)));
 
   tool('cubibase_create_bucket', 'storage', 'write', {
-    description: 'Create a storage bucket. public=true serves objects at /storage/v1/public/{bucket}/{path} without auth.',
+    description: 'Create a storage bucket. public=true serves objects at /storage/v1/public/{bucket}/{path} without auth. In a private bucket each end user reaches only their own files: the ones they uploaded, and everything under {user_id}/.',
     inputSchema: {
       projectId,
       name: z.string().describe('Bucket name (lowercase, dashes)'),
-      public: z.boolean().optional().describe('Default false (private; signed URLs only)'),
+      public: z.boolean().optional().describe('Default false (private: end users reach only their own files; signed URLs share one file)'),
       fileSizeLimitBytes: z.number().int().positive().nullable().optional(),
       allowedMimeTypes: z.array(z.string()).nullable().optional().describe('null = any type'),
     },
@@ -465,7 +465,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
   }, async ({ projectId: id, bucket }) => ok(await control.deleteBucket(id as string, bucket as string)));
 
   tool('cubibase_list_objects', 'storage', 'read', {
-    description: 'List objects in a bucket. Use prefix for folders and search for substring matching.',
+    description: 'List objects in a bucket, across all end users. Use prefix for folders and search for substring matching.',
     inputSchema: {
       projectId,
       bucket: z.string(),
@@ -477,11 +477,11 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
   }, async ({ projectId: id, ...query }) => ok(await control.listObjects(id as string, query as never)));
 
   tool('cubibase_upload_file', 'storage', 'write', {
-    description: 'Upload a file end-to-end (reserve → presigned S3 POST → complete). Content is text (utf8) or base64. Best for small files (configs, JSON, images up to a few MB); larger files should use cubibase_create_upload_url and upload out-of-band.',
+    description: 'Upload a file end-to-end (reserve → presigned S3 POST → complete). Content is text (utf8) or base64. Best for small files (configs, JSON, images up to a few MB); larger files should use cubibase_create_upload_url and upload out-of-band. The file has no end-user owner: in a private bucket, a user sees it only when the path starts with their user id ({user_id}/…).',
     inputSchema: {
       projectId,
       bucket: z.string(),
-      path: z.string().describe('Logical object path, e.g. avatars/user-1.png'),
+      path: z.string().describe('Logical object path. Start it with a user id to give that user access, e.g. {user_id}/invoice.pdf'),
       content: z.string().describe('File content: plain text, or base64 when contentEncoding=base64'),
       contentEncoding: z.enum(['utf8', 'base64']).optional().describe('Default utf8'),
       mimeType: z.string().optional().describe('Default application/octet-stream'),
@@ -503,7 +503,7 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
   });
 
   tool('cubibase_create_upload_url', 'storage', 'write', {
-    description: 'Reserve an upload and return a presigned S3 POST (url + fields) for out-of-band upload of large files. After the POST succeeds, call cubibase_complete_upload with the uploadId.',
+    description: 'Reserve an upload and return a presigned S3 POST (url + fields) for out-of-band upload of large files. After the POST succeeds, call cubibase_complete_upload with the uploadId. Start the path with {user_id}/ to give that end user access to the file.',
     inputSchema: {
       projectId,
       bucket: z.string(),

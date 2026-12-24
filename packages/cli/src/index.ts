@@ -67,6 +67,7 @@ Storage:
   storage delete-bucket <projectId> <bucket>
   storage ls <projectId> --bucket <bucket> [--prefix p] [--search s] [--limit N] [--offset N]
   storage upload <projectId> --bucket <bucket> --path <object/path> --file <local file> [--mime-type t] [--overwrite]
+    (in a private bucket, an end user sees the file only when --path starts with their user id: <userId>/invoice.pdf)
   storage rm <projectId> <objectId>
   storage sign <projectId> <objectId> [--expires-in N]
 

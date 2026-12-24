@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires network access to cubibase.com and api.cubibase.com. Node.js 20+ for the MCP/CLI packages; any HTTP client works.
 metadata:
   author: cubibase
-  version: "1.1"
+  version: "1.2"
   homepage: https://cubibase.com
 ---
 
@@ -76,6 +76,30 @@ Typical setup order: create project → wait for provisioning (poll GET /v1/proj
 - The app sends `apikey: cb_pub_…` (publishable key, safe for clients) plus an end-user JWT from `/auth/v1/token?grant_type=password`.
 - For trusted server/agent access, create a secret key (`cb_sec_…`) in Console → project → API keys. It acts as the service actor: `cubibase.role = 'service'`, empty user id, **RLS still applies**. Grant it access with an explicit policy, e.g. USING `cubibase.current_role() = 'service'`. Never put a secret key in client code.
 - End-user auth: POST /auth/v1/signup, POST /auth/v1/token (password, refresh_token, mfa, otp grants), GET /auth/v1/user. Refresh tokens rotate on every use. Signup returns a session only while email autoconfirm is on. Follow the next section before writing a client.
+
+## File access in Storage
+
+End users reach only their own files, in every bucket, with no setup. A file is theirs when they uploaded it with their JWT, or when its path starts with their user id: `{user_id}/…`.
+
+| | Private bucket | Public bucket |
+| --- | --- | --- |
+| Read, list | Own files only (others return 404) | Everyone, without signing in |
+| Upload to a free path | Signed-in users | Signed-in users |
+| Overwrite, delete | Own files only | Own files only |
+| Manage buckets | Never with a user JWT | Never with a user JWT |
+
+The secret key, Functions, Console, CLI, and MCP reach every file in the project.
+
+When you build an app:
+
+- Put user files in a **private** bucket at `{user_id}/<file>`, uploaded from the client with the user's JWT. Nobody else can add files to that folder. The id must be the first path segment, and the folder needs no creation step.
+- Use a public bucket only for files anyone may see, such as avatars (`{user_id}/avatar.png`) or site images. A `{user_id}/` folder in a public bucket is still public.
+- Files you upload with the CLI, MCP, or a secret key have no end-user owner. In a private bucket, a user sees them only inside their own `{user_id}/` folder.
+- `ctx.storage` in Functions reaches every file, whoever called the function. Build paths from `request.auth.userId`, never from request input.
+- Teams, admins, or shared files: check the membership in your own tables on the server, then return a signed link created with the secret key (`POST /storage/v1/objects/{id}/sign`).
+- Do not write RLS policies or triggers on the `storage` schema. It is platform-managed and refuses them.
+
+Verify with two test users: upload as the first, request the file as the second, and expect 404. Full guide: https://cubibase.com/docs/storage/access.md
 
 ## Run code when a user signs up (triggers on auth tables)
 

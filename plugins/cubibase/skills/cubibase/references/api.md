@@ -18,11 +18,11 @@ Canonical, always-current sources:
 
 `Authorization: Bearer $CUBIBASE_TOKEN`. Key operations (see OpenAPI for all):
 - Projects: listProjects, createProject, getProject, updateProject, getProvisioning, deleteProject
-- Schema: listTables, createTable, addColumn, dropColumn, setExposure, listPolicies, createPolicy, dropPolicy, createSqlFunction, dropSqlFunction
-- Database objects: db-triggers (list/create/enable/drop), indexes (list/create/drop), types (enum/composite/labels), views (list/create/refresh/api-access/drop)
+- Schema: listTables, createTable, addColumn, dropColumn, setExposure, listPolicies, createPolicy (roles `api` | `sql` | `owner`; `owner` = the table owner that SECURITY DEFINER functions run as), dropPolicy, createSqlFunction (`security: INVOKER|DEFINER`, `replace`), dropSqlFunction
+- Database objects: db-triggers (list/create/enable/drop; create takes `schema`: `public` default, a custom schema, or `auth`; on auth tables AFTER only with a SECURITY DEFINER function; enable/drop take `?schema=`), indexes (list/create/drop), types (enum/composite/labels), views (list/create/refresh/api-access/drop)
 - Data tools: listRows, insertRow, updateRow, deleteRow, runSql (read-only)
 - Storage: buckets CRUD, objects list/delete, uploads (presigned S3 POST + complete), sign (public/signed download URL), usage
-- Functions: CRUD, deployments (create/list/activate), secrets (set/delete), triggers (http/database/storage/schedule), test invocation, executions, templates, usage
+- Functions: CRUD, deployments (create/list/activate), secrets (set/delete), triggers (http/database/storage/schedule), test invocation, executions, templates, usage. Every function representation carries top-level `deploymentStatus` (`ready` | `not_deployed` — the active deployment) and `latestDeployment` (newest attempt, including failures); full history in `deployments`
 - Messaging (per project, `/v1/projects/{id}/messaging/…`): smtp (get/save/verify/test-email/delete; credentials write-only), branding (get/save/delete/preview), system-templates (protected auth templates, read-only + preview), templates (custom email templates: list/create/get/update/delete/duplicate/preview/test-email; logic-less `{{variables}}`, raw HTML rejected)
 - Notifications: `/v1/notifications` list/unread-count/read/read-all, preferences get + per-category email/inapp toggles; public `/public/v1/status` and `/public/v1/service-notices` (no auth)
 - Observability: requestLogs, auditLogs, usage, api-keys (list/create/revoke)
@@ -37,7 +37,7 @@ Headers: `apikey: cb_pub_…` (or `cb_sec_…`) + `Authorization: Bearer <user J
 - REST: GET/POST/PATCH/DELETE `/rest/v1/{table}` — filters `col=op.value` (eq, neq, gt, gte, lt, lte, like, ilike, is, in, cs, cd, ov, match, imatch, fts, plfts, phfts, wfts; `not.` prefix negates; `in` takes a list `col=in.(a,b)`), boolean trees `or=(col.op.val,...)` / `and=(...)` (nestable, `not.or(...)`), `order=col.asc`, `limit`, `offset`, `select`
 - RPC: POST `/rest/v1/rpc/{function}`
 - Auth: POST `/auth/v1/signup`, POST `/auth/v1/token?grant_type=password|refresh_token|mfa|otp|id_token`, POST `/auth/v1/verify`, POST `/auth/v1/resend`, POST `/auth/v1/recover`, POST `/auth/v1/reset-password`, GET `/auth/v1/user`. Email autoconfirm is on by default and signup returns a session (`accessToken`, `refreshToken`). With autoconfirm off, signup returns **201** `{ user, confirmationRequired: true }` and no tokens. Confirm with POST `/auth/v1/verify` `{ token, type: "signup"|"recovery"|"email_change" }`, which returns `{ verified: true, email }` and no session, then sign in with the password grant. Sign-in before that is **403** `email_not_confirmed`. Resend is POST `/auth/v1/resend` `{ email, redirectTo? }` → `{ sent: true }` (same shape for unknown addresses). The email button is `{redirectTo}?type=…&token=…` when `redirectTo` is allowlisted; otherwise `GET /auth/v1/verify?type=…&token=…` on the project host (302 to the first allowlisted redirect, or confirms in place when the allowlist is empty). Client steps: the skill section "End-user email confirmation".
-- Storage: `/storage/v1/…` buckets, uploads, signed links
+- Storage: `/storage/v1/…` buckets, uploads, signed links. With a user JWT: read, list, sign, overwrite, and delete own files only (uploaded by the user, or under their `{user_id}/` folder); public buckets are readable by everyone; uploading to a free path is allowed in any bucket, except another user's `{user_id}/` folder. Bucket management needs `cb_sec_…`. `cb_sec_…` reaches every file
 - Functions: `/functions/{name}`
 - Messaging (SECRET key `cb_sec_…` only — publishable keys and end-user JWTs get 403 `service_key_required`): POST `/messaging/v1/email/send` `{to, cc?, bcc?, subject, text, html?}` or `{to, template, variables}` + optional `attachments: [{bucket, path, filename?}]` (Storage object references; bytes read server-side at delivery; max 5 files, 10 MB each, 20 MB total; requires SMTP) + optional `idempotencyKey`; GET `/messaging/v1/messages` (status/limit/offset), GET `/messaging/v1/messages/{id}`. Returns 202 with a queued message id; delivery is asynchronous. Per-recipient custom email quota; without SMTP only verified project team members can receive mail.
 
@@ -45,6 +45,9 @@ Headers: `apikey: cb_pub_…` (or `cb_sec_…`) + `Authorization: Bearer <user J
 
 Every error: `{"error":{"code","message","requestId"}}` with HTTP status.
 - 401 invalid_token / missing_api_key → fix credentials
+- 403 STORAGE_OBJECT_ACCESS_DENIED → the file, path, or `{user_id}/` folder belongs to another end user. Upload under the caller's own `{user_id}/` folder
+- 403 STORAGE_BUCKET_ACCESS_DENIED → buckets are managed with a secret key or the Console, not a user JWT
+- 404 STORAGE_OBJECT_NOT_FOUND → missing file, or a private file of another user
 - 403 insufficient_scope → higher scope needed (ask the user)
 - 403 project_paused → Free plan inactivity; resume in Console
 - 429 rate_limited → wait `Retry-After` seconds, retry once
