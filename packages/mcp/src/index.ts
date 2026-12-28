@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { ControlClient, DataClient, CubiBaseError } from '@cubibasehq/client';
+import { ControlClient, DataClient, CubiBaseError, analyzeCsv, planCsvImport } from '@cubibasehq/client';
 import { searchDocs } from './docs-search.js';
 
 export type FeatureGroup = 'projects' | 'database' | 'storage' | 'functions' | 'messaging' | 'data' | 'observability' | 'docs';
@@ -64,12 +65,13 @@ function fail(err: unknown): ToolResult {
  */
 export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer {
   const control = new ControlClient({ baseUrl: options.baseUrl, token: options.token, fetchImpl: options.fetchImpl });
-  const server = new McpServer({ name: 'cubibase', version: '0.2.12' });
+  const server = new McpServer({ name: 'cubibase', version: '0.2.13' });
   const enabled = new Set<FeatureGroup>(options.features?.length ? options.features : FEATURE_GROUPS);
   const readOnly = options.readOnly === true;
 
   const projectId = z.string().describe('Project UUID (from cubibase_list_projects)');
-  const table = z.string().describe('Table name in the public schema');
+  const table = z.string().describe('Table name');
+  const schema = z.string().optional().describe('public (default) or one of your own schemas');
 
   /** Register a tool only when its feature group is enabled (and, for writes, readOnly is off). */
   function tool(
@@ -143,37 +145,73 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
 
   tool('cubibase_list_tables', 'database', 'read', {
     description: 'List tables and columns of a project schema (default public).',
-    inputSchema: { projectId, schema: z.string().optional().describe('public (default), auth, vault, logs') },
+    inputSchema: { projectId, schema: z.string().optional().describe('public (default), one of your own schemas, auth, vault, logs') },
   }, async ({ projectId: id, schema }) => ok(await control.listTables(id as string, (schema as string) ?? 'public')));
+
+  tool('cubibase_create_schema', 'database', 'write', {
+    description: 'Create a schema for tables the Data API must not serve. The Console, SQL and functions can use them.',
+    inputSchema: { projectId, name: z.string().describe('snake_case; platform names such as auth are reserved') },
+  }, async ({ projectId: id, name }) => ok(await control.createSchema(id as string, { name: name as string })));
 
   const columnInput = z.object({
     name: z.string(),
-    type: z.string().describe('PostgreSQL type: uuid, text, integer, bigint, boolean, timestamptz, jsonb, numeric, double'),
+    type: z.enum([
+      'uuid', 'text', 'varchar', 'char', 'smallint', 'integer', 'bigint', 'numeric', 'real', 'double', 'boolean',
+      'date', 'time', 'timestamp', 'timestamptz', 'interval', 'json', 'jsonb', 'bytea', 'inet', 'enum',
+    ]),
+    length: z.number().int().optional().describe('varchar and char'),
+    precision: z.number().int().optional().describe('numeric digits, or fractional seconds of a time type'),
+    scale: z.number().int().optional().describe('numeric'),
+    enum: z.object({ schema: z.string().optional(), name: z.string() }).optional().describe('Existing enum type, when type is enum'),
+    array: z.boolean().optional(),
     primaryKey: z.boolean().optional(),
-    nullable: z.boolean().optional(),
-    default: z.string().optional().describe('One of gen_random_uuid(), now(), true, false'),
+    nullable: z.boolean().optional().describe('Default false'),
+    identity: z.boolean().optional().describe('Auto-incrementing smallint, integer or bigint'),
+    default: z.union([
+      z.enum(['gen_random_uuid()', 'now()', 'true', 'false']),
+      z.object({ value: z.union([z.string(), z.number(), z.boolean()]) }),
+    ]).optional().describe('A function or boolean by name, or any literal as {"value": 0}'),
   });
+  const columnNames = z.array(z.string()).min(1);
+  const keyAction = z.enum(['no_action', 'restrict', 'cascade', 'set_null', 'set_default']).optional();
 
   tool('cubibase_create_table', 'database', 'write', {
-    description: 'Create a table in the public schema. Not exposed to the Data API until cubibase_set_exposure grants operations. rlsUserColumn enables per-user row security.',
+    description: 'Create a table, with its keys and indexes. Not exposed to the Data API until cubibase_set_exposure grants operations. rlsUserColumn enables per-user row security. The Data API serves the public schema only: use another schema for tables that only SQL and functions read.',
     inputSchema: {
       projectId,
+      schema,
       name: table,
       columns: z.array(columnInput),
+      primaryKey: columnNames.optional().describe('Composite primary key. For one column, set primaryKey on the column instead'),
+      unique: z.array(z.object({ name: z.string().optional(), columns: columnNames })).optional(),
+      foreignKeys: z.array(z.object({
+        name: z.string().optional(),
+        columns: columnNames,
+        references: z.object({ schema: z.string().optional(), table: z.string(), columns: columnNames }),
+        onDelete: keyAction,
+        onUpdate: keyAction,
+      })).optional(),
+      indexes: z.array(z.object({
+        name: z.string(),
+        method: z.string().optional().describe('btree (default), gin, gist, hash, ...'),
+        unique: z.boolean().optional(),
+        columns: z.array(z.object({ column: z.string(), order: z.enum(['ASC', 'DESC']).optional(), nulls: z.enum(['FIRST', 'LAST']).optional() })).min(1),
+      })).optional(),
       rlsUserColumn: z.string().optional().describe('Column holding the end-user id for RLS, e.g. user_id'),
     },
   }, async ({ projectId: id, ...input }) => ok(await control.createTable(id as string, input as never)));
 
   tool('cubibase_add_column', 'database', 'write', {
-    description: 'Add a column to an existing public table.',
-    inputSchema: { projectId, table, column: columnInput },
-  }, async ({ projectId: id, table: name, column }) => ok(await control.addColumn(id as string, name as string, column as never)));
+    description: 'Add a column to an existing table.',
+    inputSchema: { projectId, schema, table, column: columnInput },
+  }, async ({ projectId: id, table: name, column, schema: inSchema }) =>
+    ok(await control.addColumn(id as string, name as string, column as never, inSchema as string | undefined)));
 
   tool('cubibase_drop_column', 'database', 'write', {
-    description: 'Drop a column from a public table. Data in the column is lost.',
-    inputSchema: { projectId, table, column: z.string() },
-  }, async ({ projectId: id, table: name, column }) => {
-    await control.dropColumn(id as string, name as string, column as string);
+    description: 'Drop a column from a table. Data in the column is lost.',
+    inputSchema: { projectId, schema, table, column: z.string() },
+  }, async ({ projectId: id, table: name, column, schema: inSchema }) => {
+    await control.dropColumn(id as string, name as string, column as string, inSchema as string | undefined);
     return ok({ dropped: true, table: name, column });
   });
 
@@ -257,14 +295,15 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
   // ---- Schema: indexes -----------------------------------------------------------
 
   tool('cubibase_list_indexes', 'database', 'read', {
-    description: 'List indexes on public tables.',
-    inputSchema: { projectId },
-  }, async ({ projectId: id }) => ok(await control.listIndexes(id as string)));
+    description: 'List indexes on the tables of a schema (default public).',
+    inputSchema: { projectId, schema },
+  }, async ({ projectId: id, schema: inSchema }) => ok(await control.listIndexes(id as string, inSchema as string | undefined)));
 
   tool('cubibase_create_index', 'database', 'write', {
     description: 'Create an index. Provide columns OR an expression (not both). Only btree indexes can be unique.',
     inputSchema: {
       projectId,
+      schema,
       table,
       name: z.string(),
       columns: z.array(z.object({
@@ -281,49 +320,52 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
 
   tool('cubibase_drop_index', 'database', 'write', {
     description: 'Drop an index by name.',
-    inputSchema: { projectId, name: z.string() },
-  }, async ({ projectId: id, name }) => {
-    await control.dropIndex(id as string, name as string);
+    inputSchema: { projectId, schema, name: z.string() },
+  }, async ({ projectId: id, name, schema: inSchema }) => {
+    await control.dropIndex(id as string, name as string, inSchema as string | undefined);
     return ok({ dropped: true, index: name });
   });
 
   // ---- Schema: types ---------------------------------------------------------------
 
   tool('cubibase_list_types', 'database', 'read', {
-    description: 'List custom types (enums and composites) in the public schema.',
-    inputSchema: { projectId },
-  }, async ({ projectId: id }) => ok(await control.listTypes(id as string)));
+    description: 'List custom types (enums and composites) of a schema (default public).',
+    inputSchema: { projectId, schema },
+  }, async ({ projectId: id, schema: inSchema }) => ok(await control.listTypes(id as string, inSchema as string | undefined)));
 
   tool('cubibase_create_enum_type', 'database', 'write', {
     description: 'Create an enum type, e.g. order_status with labels pending, paid, shipped.',
-    inputSchema: { projectId, name: z.string(), labels: z.array(z.string()).min(1) },
-  }, async ({ projectId: id, name, labels }) => ok(await control.createEnumType(id as string, { name: name as string, labels: labels as string[] })));
+    inputSchema: { projectId, schema, name: z.string(), labels: z.array(z.string()).min(1) },
+  }, async ({ projectId: id, ...input }) => ok(await control.createEnumType(id as string, input as never)));
 
   tool('cubibase_create_composite_type', 'database', 'write', {
     description: 'Create a composite type with named attributes.',
     inputSchema: {
       projectId,
+      schema,
       name: z.string(),
       attributes: z.array(z.object({ name: z.string(), type: z.string() })).min(1),
     },
-  }, async ({ projectId: id, name, attributes }) => ok(await control.createCompositeType(id as string, { name: name as string, attributes: attributes as never })));
+  }, async ({ projectId: id, ...input }) => ok(await control.createCompositeType(id as string, input as never)));
 
   tool('cubibase_add_enum_label', 'database', 'write', {
     description: 'Add a label to an enum type, optionally positioned before/after an existing label.',
     inputSchema: {
       projectId,
+      schema,
       name: z.string().describe('Enum type name'),
       label: z.string(),
       before: z.string().optional(),
       after: z.string().optional(),
     },
-  }, async ({ projectId: id, name, ...input }) => ok(await control.addTypeLabel(id as string, name as string, input as never)));
+  }, async ({ projectId: id, name, schema: inSchema, ...input }) =>
+    ok(await control.addTypeLabel(id as string, name as string, input as never, inSchema as string | undefined)));
 
   tool('cubibase_drop_type', 'database', 'write', {
     description: 'Drop a custom type. Fails if columns still use it.',
-    inputSchema: { projectId, name: z.string() },
-  }, async ({ projectId: id, name }) => {
-    await control.dropType(id as string, name as string);
+    inputSchema: { projectId, schema, name: z.string() },
+  }, async ({ projectId: id, name, schema: inSchema }) => {
+    await control.dropType(id as string, name as string, inSchema as string | undefined);
     return ok({ dropped: true, type: name });
   });
 
@@ -424,6 +466,51 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
     await control.dropSqlFunction(id as string, name as string, args as string | undefined);
     return ok({ dropped: true, function: name });
   });
+
+  // ---- Imports ---------------------------------------------------------------
+
+  const importId = z.string().describe('Import UUID (from cubibase_list_imports)');
+
+  tool('cubibase_list_imports', 'database', 'read', {
+    description: 'List the CSV and database imports of a project, newest first. enabled is false when the server has imports turned off. To import a whole PostgreSQL database, ask the user to run the CLI on a computer that reaches it: `npx -y @cubibasehq/cli import check <projectId>`, then `import run`, with SOURCE_DATABASE_URL set. Never ask for that URL in chat.',
+    inputSchema: { projectId },
+  }, async ({ projectId: id }) => ok(await control.listImports(id as string)));
+
+  tool('cubibase_get_import', 'database', 'read', {
+    description: 'Get the status, progress, row counts or error of one import. An error names the table, line and column when they are known.',
+    inputSchema: { projectId, importId },
+  }, async ({ projectId: id, importId: run }) => ok(await control.getImport(id as string, run as string)));
+
+  tool('cubibase_import_csv', 'database', 'write', {
+    description: 'Import CSV text into a new table (create) or an existing one (table). All rows or none. For a new table, column types are detected and an id key is added when the file has none. Set check to true first to see the detected columns and any problem without changing anything. For files over about 1 MB use the CLI: `npx -y @cubibasehq/cli import csv <projectId> --file data.csv`.',
+    inputSchema: {
+      projectId,
+      schema: z.string().optional().describe('public (default), or one of your own schemas. A new table creates a missing schema'),
+      table: z.string().optional().describe('Existing table to add the rows to'),
+      create: z.string().optional().describe('Name of the table to create'),
+      content: z.string().min(1).describe('The CSV text, header line first'),
+      delimiter: z.enum([',', ';', '\t', '|']).optional().describe('Detected when omitted'),
+      map: z.record(z.string(), z.string()).optional().describe('Header to column name, for headers that do not match'),
+      skip: z.array(z.string()).optional().describe('Headers to leave out'),
+      columns: z.array(columnInput).optional().describe('Replaces the detected columns of a new table'),
+      check: z.boolean().optional().describe('Only report what the import would do'),
+    },
+  }, async ({ projectId: id, content, delimiter, check: checkOnly, ...plan }) => {
+    const bytes = Buffer.from(content as string, 'utf8');
+    const analysis = analyzeCsv(content as string, { delimiter: delimiter as string | undefined });
+    const file = { sizeBytes: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex') };
+    const input = await planCsvImport(control, id as string, analysis, file, plan as never);
+    const { ok: valid, problems } = await control.checkImport(id as string, input);
+    const report = { rows: analysis.rowCount, columns: input.columns, ...(input.create ? { create: input.create } : { table: input.target }) };
+    if (checkOnly || !valid) return { ...ok({ ok: valid, problems, ...report }), ...(valid || checkOnly ? {} : { isError: true }) };
+    const status = await control.runImport(id as string, input, [new Blob([bytes])], { pollMs: 1_000 });
+    return { ...ok({ import: status, ...report }), ...(status.status === 'succeeded' ? {} : { isError: true }) };
+  });
+
+  tool('cubibase_cancel_import', 'database', 'write', {
+    description: 'Cancel an import that has not finished. Nothing it loaded is kept.',
+    inputSchema: { projectId, importId },
+  }, async ({ projectId: id, importId: run }) => ok(await control.cancelImport(id as string, run as string)));
 
   // ---- Storage ---------------------------------------------------------------
 

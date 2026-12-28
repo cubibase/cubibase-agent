@@ -72,10 +72,110 @@ export interface UploadSession {
 
 export interface ColumnInput {
   name: string;
+  /**
+   * uuid, text, varchar, char, smallint, integer, bigint, numeric, real,
+   * double, boolean, date, time, timestamp, timestamptz, interval, json,
+   * jsonb, bytea, inet, or enum.
+   */
   type: string;
+  /** varchar and char. */
+  length?: number;
+  /** numeric digits, or fractional seconds of a time type. */
+  precision?: number;
+  scale?: number;
+  /** The enum type when type is "enum". */
+  enum?: { schema?: string; name: string };
+  array?: boolean;
   primaryKey?: boolean;
   nullable?: boolean;
-  default?: string;
+  /** Auto-incrementing integer. */
+  identity?: boolean;
+  /** gen_random_uuid(), now(), true, false, or a literal in { value }. */
+  default?: string | { value: string | number | boolean };
+}
+
+export type ForeignKeyAction = 'no_action' | 'restrict' | 'cascade' | 'set_null' | 'set_default';
+
+export interface TableInput {
+  name: string;
+  /** public (default) or one of your own schemas. */
+  schema?: string;
+  columns: ColumnInput[];
+  /** Several columns, or an order other than the columns'. */
+  primaryKey?: string[];
+  unique?: Array<{ name?: string; columns: string[] }>;
+  foreignKeys?: Array<{
+    name?: string;
+    columns: string[];
+    references: { schema?: string; table: string; columns: string[] };
+    onDelete?: ForeignKeyAction;
+    onUpdate?: ForeignKeyAction;
+  }>;
+  indexes?: Array<{
+    name: string;
+    method?: string;
+    unique?: boolean;
+    columns: Array<{ column: string; order?: 'ASC' | 'DESC'; nulls?: 'FIRST' | 'LAST' }>;
+  }>;
+}
+
+export interface ImportFileInput {
+  sizeBytes: number;
+  /** Lowercase hex. */
+  sha256: string;
+  rowCount?: number;
+}
+
+export interface DatabaseImportInput {
+  kind: 'database';
+  enums?: Array<{ schema?: string; name: string; labels: string[] }>;
+  tables: Array<TableInput & { file: ImportFileInput }>;
+}
+
+export interface CsvImportInput {
+  kind: 'csv';
+  /** Add the rows to this table... */
+  target?: { schema?: string; table: string };
+  /** ...or create it first. */
+  create?: TableInput;
+  delimiter?: string;
+  /** Every header of the file, in order. column null skips it. */
+  columns: Array<{ header: string; column: string | null }>;
+  file: ImportFileInput;
+}
+
+export type ImportInput = DatabaseImportInput | CsvImportInput;
+
+export interface ImportCheck {
+  ok: boolean;
+  problems: Array<{ code: string; message: string; table?: string }>;
+  schemasToCreate: string[];
+  files: number;
+  totalBytes: number;
+}
+
+export interface ImportStatus {
+  id: string;
+  kind: 'database' | 'csv';
+  status: 'awaiting_upload' | 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled' | 'expired';
+  tables: Array<{ table: string; sizeBytes: number; expectedRows: number | null }>;
+  totalBytes: number;
+  progress: { step: string; table?: string; tablesDone: number; tablesTotal: number } | null;
+  result: { tables: Array<{ table: string; rows: number }>; rows: number; schemasCreated: string[] } | null;
+  error: { code: string; message: string; table?: string; line?: number; column?: string } | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  expiresAt: string;
+}
+
+export interface ImportUpload {
+  index: number;
+  table: string;
+  url: string;
+  fields: Record<string, string>;
+  contentType: string;
+  expiresAt: string;
 }
 
 export interface CreateFunctionInput {
@@ -164,28 +264,29 @@ export class ControlClient {
     return this.req(`/v1/projects/${encodeURIComponent(projectId)}/tables`, { query: { schema } });
   }
 
+  /** A schema of your own. Its tables are not served by the Data API. */
+  createSchema(projectId: string, input: { name: string }): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/schemas`, { method: 'POST', body: input });
+  }
+
   createTable(
     projectId: string,
-    input: {
-      name: string;
-      columns: ColumnInput[];
-      rlsUserColumn?: string;
-    },
+    input: TableInput & { rlsUserColumn?: string },
   ): Promise<unknown> {
     return this.req(`/v1/projects/${encodeURIComponent(projectId)}/tables`, { method: 'POST', body: input });
   }
 
-  addColumn(projectId: string, table: string, column: ColumnInput): Promise<unknown> {
+  addColumn(projectId: string, table: string, column: ColumnInput, schema?: string): Promise<unknown> {
     return this.req(
       `/v1/projects/${encodeURIComponent(projectId)}/tables/${encodeURIComponent(table)}/columns`,
-      { method: 'POST', body: column },
+      { method: 'POST', body: column, query: { schema } },
     );
   }
 
-  dropColumn(projectId: string, table: string, column: string): Promise<void> {
+  dropColumn(projectId: string, table: string, column: string, schema?: string): Promise<void> {
     return this.req(
       `/v1/projects/${encodeURIComponent(projectId)}/tables/${encodeURIComponent(table)}/columns/${encodeURIComponent(column)}`,
-      { method: 'DELETE' },
+      { method: 'DELETE', query: { schema } },
     );
   }
 
@@ -275,13 +376,14 @@ export class ControlClient {
 
   // ---- Indexes ---------------------------------------------------------------
 
-  listIndexes(projectId: string): Promise<unknown> {
-    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/indexes`);
+  listIndexes(projectId: string, schema?: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/indexes`, { query: { schema } });
   }
 
   createIndex(
     projectId: string,
     input: {
+      schema?: string;
       table: string;
       name: string;
       columns?: Array<{ column: string; order?: 'ASC' | 'DESC'; nulls?: 'FIRST' | 'LAST' }>;
@@ -294,34 +396,34 @@ export class ControlClient {
     return this.req(`/v1/projects/${encodeURIComponent(projectId)}/indexes`, { method: 'POST', body: input });
   }
 
-  dropIndex(projectId: string, name: string): Promise<void> {
-    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/indexes/${encodeURIComponent(name)}`, { method: 'DELETE' });
+  dropIndex(projectId: string, name: string, schema?: string): Promise<void> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/indexes/${encodeURIComponent(name)}`, { method: 'DELETE', query: { schema } });
   }
 
   // ---- Types -----------------------------------------------------------------
 
-  listTypes(projectId: string): Promise<unknown> {
-    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/types`);
+  listTypes(projectId: string, schema?: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/types`, { query: { schema } });
   }
 
-  createEnumType(projectId: string, input: { name: string; labels: string[] }): Promise<unknown> {
+  createEnumType(projectId: string, input: { schema?: string; name: string; labels: string[] }): Promise<unknown> {
     return this.req(`/v1/projects/${encodeURIComponent(projectId)}/types/enum`, { method: 'POST', body: input });
   }
 
-  createCompositeType(projectId: string, input: { name: string; attributes: Array<{ name: string; type: string }> }): Promise<unknown> {
+  createCompositeType(projectId: string, input: { schema?: string; name: string; attributes: Array<{ name: string; type: string }> }): Promise<unknown> {
     return this.req(`/v1/projects/${encodeURIComponent(projectId)}/types/composite`, { method: 'POST', body: input });
   }
 
-  addTypeLabel(projectId: string, name: string, input: { label: string; before?: string; after?: string }): Promise<unknown> {
-    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/types/${encodeURIComponent(name)}/labels`, { method: 'POST', body: input });
+  addTypeLabel(projectId: string, name: string, input: { label: string; before?: string; after?: string }, schema?: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/types/${encodeURIComponent(name)}/labels`, { method: 'POST', body: input, query: { schema } });
   }
 
-  renameTypeLabel(projectId: string, name: string, input: { from: string; to: string }): Promise<unknown> {
-    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/types/${encodeURIComponent(name)}/labels/rename`, { method: 'POST', body: input });
+  renameTypeLabel(projectId: string, name: string, input: { from: string; to: string }, schema?: string): Promise<unknown> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/types/${encodeURIComponent(name)}/labels/rename`, { method: 'POST', body: input, query: { schema } });
   }
 
-  dropType(projectId: string, name: string): Promise<void> {
-    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/types/${encodeURIComponent(name)}`, { method: 'DELETE' });
+  dropType(projectId: string, name: string, schema?: string): Promise<void> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/types/${encodeURIComponent(name)}`, { method: 'DELETE', query: { schema } });
   }
 
   // ---- Views -----------------------------------------------------------------
@@ -527,6 +629,124 @@ export class ControlClient {
     }
     await this.completeUpload(projectId, session.uploadId);
     return { objectId: session.objectId, bucket: session.bucket, path: session.path, sizeBytes: bytes.byteLength };
+  }
+
+  // ---- Imports -------------------------------------------------------------
+
+  listImports(projectId: string): Promise<{ enabled: boolean; imports: ImportStatus[] }> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/imports`);
+  }
+
+  getImport(projectId: string, importId: string): Promise<ImportStatus> {
+    return this.req(this.importPath(projectId, importId));
+  }
+
+  /** Everything that would stop this import. Changes nothing. */
+  checkImport(projectId: string, input: ImportInput): Promise<ImportCheck> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/imports/check`, { method: 'POST', body: input });
+  }
+
+  createImport(projectId: string, input: ImportInput): Promise<ImportStatus & { uploads: ImportUpload[] }> {
+    return this.req(`/v1/projects/${encodeURIComponent(projectId)}/imports`, { method: 'POST', body: input });
+  }
+
+  startImport(projectId: string, importId: string): Promise<ImportStatus> {
+    return this.req(`${this.importPath(projectId, importId)}/start`, { method: 'POST' });
+  }
+
+  cancelImport(projectId: string, importId: string): Promise<ImportStatus> {
+    return this.req(`${this.importPath(projectId, importId)}/cancel`, { method: 'POST' });
+  }
+
+  /**
+   * Creates an import, uploads its files, starts it, and waits for the end.
+   * `files[i]` belongs to table i (a CSV import has one file). Resolves with
+   * the final status, failed imports included. An error on the way cancels
+   * the import, so that it does not block the next one.
+   */
+  async runImport(
+    projectId: string,
+    input: ImportInput,
+    files: Blob[],
+    options: { onStatus?: (status: ImportStatus) => void; pollMs?: number } = {},
+  ): Promise<ImportStatus> {
+    const { uploads, ...created } = await this.createImport(projectId, input);
+    options.onStatus?.(created);
+    let status: ImportStatus;
+    try {
+      await this.uploadImportFiles(projectId, created.id, uploads, files);
+      status = await this.startImport(projectId, created.id);
+    } catch (err) {
+      await this.cancelImport(projectId, created.id).catch(() => undefined);
+      throw err;
+    }
+    let misses = 0;
+    while (status.status === 'queued' || status.status === 'running') {
+      options.onStatus?.(status);
+      await new Promise((resolve) => setTimeout(resolve, options.pollMs ?? 2_000));
+      try {
+        status = await this.getImport(projectId, created.id);
+        misses = 0;
+      } catch (err) {
+        // The import runs on the server: a dropped poll does not stop it.
+        const denied = err instanceof CubiBaseError && err.status < 500 && err.status !== 429;
+        if (denied || (misses += 1) > 30) throw err;
+      }
+    }
+    options.onStatus?.(status);
+    return status;
+  }
+
+  private async uploadImportFiles(
+    projectId: string,
+    importId: string,
+    links: ImportUpload[],
+    files: Blob[],
+  ): Promise<void> {
+    let pending = links;
+    for (let attempt = 1; ; attempt += 1) {
+      const queue = [...pending];
+      const errors: unknown[] = [];
+      const upload = async () => {
+        for (let link = queue.shift(); link; link = queue.shift()) {
+          try {
+            await this.uploadImportFile(link, files[link.index]);
+          } catch (err) {
+            errors.push(err);
+          }
+        }
+      };
+      await Promise.all([upload(), upload(), upload()]);
+      if (errors.length === 0) return;
+      if (attempt >= 3) throw errors[0];
+      // Asks only for what is missing, with links that have not expired.
+      pending = (
+        await this.req<{ uploads: ImportUpload[] }>(`${this.importPath(projectId, importId)}/uploads`, { method: 'POST' })
+      ).uploads;
+      if (pending.length === 0) return;
+    }
+  }
+
+  private async uploadImportFile(link: ImportUpload, file: Blob | undefined): Promise<void> {
+    if (!file) throw new CubiBaseError(400, 'import_file_missing', `No file was given for ${link.table}`);
+    const form = new FormData();
+    for (const [key, value] of Object.entries(link.fields)) form.append(key, value);
+    if (!Object.keys(link.fields).some((key) => key.toLowerCase() === 'content-type')) {
+      form.append('Content-Type', link.contentType);
+    }
+    form.append('file', file, `${link.index}.csv`);
+    const response = await this.http.fetchImpl(link.url, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(3_600_000),
+    });
+    if (!response.ok) {
+      throw new CubiBaseError(response.status, 'storage_upload_failed', `The file for ${link.table} was not accepted (${response.status})`);
+    }
+  }
+
+  private importPath(projectId: string, importId: string): string {
+    return `/v1/projects/${encodeURIComponent(projectId)}/imports/${encodeURIComponent(importId)}`;
   }
 
   // ---- Functions (serverless) --------------------------------------------------
