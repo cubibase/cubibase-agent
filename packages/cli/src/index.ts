@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { ControlClient, DataClient, CubiBaseError } from '@cubibasehq/client';
+import { ControlClient, DataClient, CubiBaseError, type TableInput } from '@cubibasehq/client';
+import { checkDatabase, importCsv, ImportNotDone, runDatabase, type DatabaseImportFlags } from './import/commands.js';
 
 /** Version from the CLI's own package.json (dist/../package.json); JSON output like every command. */
 function cliVersion(): string {
@@ -27,10 +28,12 @@ Projects:
   projects update <projectId> [--name <name>] [--region <region>]
 
 Database:
+  schemas create <projectId> --name <schema>
   tables list <projectId> [--schema public]
-  tables create <projectId> --name <table> --columns '<json array>' [--rls-user-column <col>]
-  tables add-column <projectId> <table> --column '<json object>'
-  tables drop-column <projectId> <table> <column>
+  tables create <projectId> --name <table> --columns '<json array>' [--schema <schema>] [--rls-user-column <col>]
+      [--primary-key a,b] [--unique '<json>'] [--foreign-keys '<json>'] [--indexes '<json>']
+  tables add-column <projectId> <table> --column '<json object>' [--schema <schema>]
+  tables drop-column <projectId> <table> <column> [--schema <schema>]
   rows list <projectId> <table> [--limit N] [--offset N] [--order col.asc] [--filter col=op.value ...] [--filter 'or=(col.eq.a,col.eq.b)']
   rows insert <projectId> <table> --values '<json object>'
   rows update <projectId> <table> <id> --values '<json object>'
@@ -46,18 +49,32 @@ Database:
   triggers create <projectId> --table <t> --name <tr> --events INSERT,UPDATE --function <fn> [--schema public|<schema>|auth] [--timing BEFORE|AFTER] [--level ROW|STATEMENT]
   triggers enable <projectId> <table> <trigger> --enabled true|false [--schema <schema>]
   triggers drop <projectId> <table> <trigger> [--schema <schema>]
-  indexes list <projectId>
-  indexes create <projectId> --table <t> --name <idx> [--columns '<json array>'] [--method btree] [--unique] [--expression '<expr>'] [--where '<expr>']
-  indexes drop <projectId> <name>
-  types list <projectId>
-  types enum <projectId> --name <type> --labels a,b,c
-  types composite <projectId> --name <type> --attributes '<json array>'
-  types add-label <projectId> <type> --label <label> [--before <l>] [--after <l>]
-  types drop <projectId> <name>
+  indexes list <projectId> [--schema <schema>]
+  indexes create <projectId> --table <t> --name <idx> [--columns '<json array>'] [--method btree] [--unique] [--expression '<expr>'] [--where '<expr>'] [--schema <schema>]
+  indexes drop <projectId> <name> [--schema <schema>]
+  types list <projectId> [--schema <schema>]
+  types enum <projectId> --name <type> --labels a,b,c [--schema <schema>]
+  types composite <projectId> --name <type> --attributes '<json array>' [--schema <schema>]
+  types add-label <projectId> <type> --label <label> [--before <l>] [--after <l>] [--schema <schema>]
+  types drop <projectId> <name> [--schema <schema>]
   views list <projectId>
   views create <projectId> --name <view> --query '<select>' [--materialized] [--replace] [--api-select]
   views refresh <projectId> <name>
   views drop <projectId> <name>
+
+Import (an existing PostgreSQL database, or a CSV file):
+  SOURCE_DATABASE_URL   postgresql://user:password@host:5432/database — read on this computer, never sent to CubiBase
+  import check <projectId> [--schema <schema> ...] [--exclude <schema.table> ...] [--map old=new ...] [--unsupported text|skip]
+      [--source-env <VARIABLE>] [--ca-file <pem>] [--tls verify|off]
+      what would be imported, renamed, converted, or left out; changes nothing
+  import run <projectId> (same options)
+      copies every table and row in one go: complete, or nothing at all
+  import csv <projectId> --file <file.csv> [--create <new table> | --table <existing table>] [--schema <schema>]
+      [--map "Header=column" ...] [--skip "Header" ...] [--columns '<json array>'] [--delimiter ';'] [--check]
+  import list <projectId>
+  import status <projectId> <importId>
+  import cancel <projectId> <importId>
+    (--map takes schemas: billing=public, and tables: public.OldName=new_name)
 
 Storage:
   storage usage <projectId>
@@ -142,6 +159,8 @@ interface ParsedArgs {
   multi: Record<string, string[]>;
 }
 
+const REPEATABLE = new Set(['filter', 'attach', 'schema', 'exclude', 'map', 'skip']);
+
 function parseArgs(argv: string[]): ParsedArgs {
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
@@ -156,8 +175,7 @@ function parseArgs(argv: string[]): ParsedArgs {
       } else {
         flags[key] = next;
         i++;
-        if (key === 'filter') (multi.filter ??= []).push(next);
-        if (key === 'attach') (multi.attach ??= []).push(next);
+        if (REPEATABLE.has(key)) (multi[key] ??= []).push(next);
       }
     } else {
       positional.push(arg);
@@ -227,6 +245,36 @@ function parseAttachFlags(values: string[] | undefined): Array<{ bucket: string;
       ...(filename ? { filename } : {}),
     };
   });
+}
+
+/** Repeated old=new flags. The last "=" splits, so headers may contain one. */
+function mapFlag(values: string[] | undefined): Record<string, string> | undefined {
+  if (!values?.length) return undefined;
+  return Object.fromEntries(
+    values.map((value) => {
+      const at = value.lastIndexOf('=');
+      if (at < 1 || at === value.length - 1) throw new Error(`--map expects old=new, got "${value}"`);
+      return [value.slice(0, at), value.slice(at + 1)];
+    }),
+  );
+}
+
+function databaseImportFlags(flags: ParsedArgs['flags'], multi: ParsedArgs['multi']): DatabaseImportFlags {
+  const variable = typeof flags['source-env'] === 'string' ? flags['source-env'] : 'SOURCE_DATABASE_URL';
+  if (flags.source !== undefined) {
+    throw new Error('Put the source URL in the SOURCE_DATABASE_URL environment variable. On the command line, its password would stay in your shell history.');
+  }
+  const url = process.env[variable];
+  if (!url) throw new Error(`${variable} is required: postgresql://user:password@host:5432/database. It is read on this computer and never sent to CubiBase.`);
+  const unsupported = flags.unsupported;
+  if (unsupported !== undefined && unsupported !== 'text' && unsupported !== 'skip') throw new Error('--unsupported expects text or skip');
+  const tls = flags.tls;
+  if (tls !== undefined && tls !== 'verify' && tls !== 'off') throw new Error('--tls expects verify or off');
+  return {
+    source: { url, caFile: flags['ca-file'] as string | undefined, tls },
+    schemas: multi.schema,
+    options: { map: mapFlag(multi.map), exclude: multi.exclude, unsupported },
+  };
 }
 
 /** Messaging data-plane client: the project SECRET key, never a PAT. */
@@ -302,8 +350,13 @@ async function main(): Promise<void> {
     case 'tables create':
       result = await client.createTable(need(rest[0], 'projectId'), {
         name: need(flags.name as string | undefined, '--name'),
+        schema: flags.schema as string | undefined,
         columns: jsonFlag(flags, 'columns') as Array<{ name: string; type: string }>,
         rlsUserColumn: flags['rls-user-column'] as string | undefined,
+        primaryKey: typeof flags['primary-key'] === 'string' ? flags['primary-key'].split(',') : undefined,
+        unique: flags.unique ? (jsonFlag(flags, 'unique') as TableInput['unique']) : undefined,
+        foreignKeys: flags['foreign-keys'] ? (jsonFlag(flags, 'foreign-keys') as TableInput['foreignKeys']) : undefined,
+        indexes: flags.indexes ? (jsonFlag(flags, 'indexes') as TableInput['indexes']) : undefined,
       });
       break;
     case 'tables add-column':
@@ -311,10 +364,11 @@ async function main(): Promise<void> {
         need(rest[0], 'projectId'),
         need(rest[1], 'table'),
         jsonFlag(flags, 'column') as { name: string; type: string },
+        flags.schema as string | undefined,
       );
       break;
     case 'tables drop-column':
-      await client.dropColumn(need(rest[0], 'projectId'), need(rest[1], 'table'), need(rest[2], 'column'));
+      await client.dropColumn(need(rest[0], 'projectId'), need(rest[1], 'table'), need(rest[2], 'column'), flags.schema as string | undefined);
       result = { dropped: true };
       break;
 
@@ -431,10 +485,11 @@ async function main(): Promise<void> {
 
     // ---- Indexes ----
     case 'indexes list':
-      result = await client.listIndexes(need(rest[0], 'projectId'));
+      result = await client.listIndexes(need(rest[0], 'projectId'), flags.schema as string | undefined);
       break;
     case 'indexes create':
       result = await client.createIndex(need(rest[0], 'projectId'), {
+        schema: flags.schema as string | undefined,
         table: need(flags.table as string | undefined, '--table'),
         name: need(flags.name as string | undefined, '--name'),
         columns: flags.columns ? (jsonFlag(flags, 'columns') as Array<{ column: string }>) : undefined,
@@ -445,22 +500,27 @@ async function main(): Promise<void> {
       });
       break;
     case 'indexes drop':
-      await client.dropIndex(need(rest[0], 'projectId'), need(rest[1], 'index name'));
+      await client.dropIndex(need(rest[0], 'projectId'), need(rest[1], 'index name'), flags.schema as string | undefined);
       result = { dropped: true };
       break;
 
     // ---- Types ----
+    case 'schemas create':
+      result = await client.createSchema(need(rest[0], 'projectId'), { name: need(flags.name as string | undefined, '--name') });
+      break;
     case 'types list':
-      result = await client.listTypes(need(rest[0], 'projectId'));
+      result = await client.listTypes(need(rest[0], 'projectId'), flags.schema as string | undefined);
       break;
     case 'types enum':
       result = await client.createEnumType(need(rest[0], 'projectId'), {
+        schema: flags.schema as string | undefined,
         name: need(flags.name as string | undefined, '--name'),
         labels: need(flags.labels as string | undefined, '--labels').split(','),
       });
       break;
     case 'types composite':
       result = await client.createCompositeType(need(rest[0], 'projectId'), {
+        schema: flags.schema as string | undefined,
         name: need(flags.name as string | undefined, '--name'),
         attributes: jsonFlag(flags, 'attributes') as Array<{ name: string; type: string }>,
       });
@@ -470,10 +530,10 @@ async function main(): Promise<void> {
         label: need(flags.label as string | undefined, '--label'),
         before: flags.before as string | undefined,
         after: flags.after as string | undefined,
-      });
+      }, flags.schema as string | undefined);
       break;
     case 'types drop':
-      await client.dropType(need(rest[0], 'projectId'), need(rest[1], 'type name'));
+      await client.dropType(need(rest[0], 'projectId'), need(rest[1], 'type name'), flags.schema as string | undefined);
       result = { dropped: true };
       break;
 
@@ -496,6 +556,37 @@ async function main(): Promise<void> {
     case 'views drop':
       await client.dropView(need(rest[0], 'projectId'), need(rest[1], 'view name'));
       result = { dropped: true };
+      break;
+
+    // ---- Import ----
+    case 'import check':
+      result = await checkDatabase(client, need(rest[0], 'projectId'), databaseImportFlags(flags, multi));
+      if (!(result as { ok: boolean }).ok) process.exitCode = 1;
+      break;
+    case 'import run':
+      result = await runDatabase(client, need(rest[0], 'projectId'), databaseImportFlags(flags, multi));
+      break;
+    case 'import csv':
+      result = await importCsv(client, need(rest[0], 'projectId'), {
+        file: need(flags.file as string | undefined, '--file'),
+        schema: flags.schema as string | undefined,
+        table: flags.table as string | undefined,
+        create: flags.create as string | undefined,
+        delimiter: flags.delimiter as string | undefined,
+        map: mapFlag(multi.map),
+        skip: multi.skip,
+        columns: flags.columns ? (jsonFlag(flags, 'columns') as TableInput['columns']) : undefined,
+        check: boolFlag(flags, 'check'),
+      });
+      break;
+    case 'import list':
+      result = await client.listImports(need(rest[0], 'projectId'));
+      break;
+    case 'import status':
+      result = await client.getImport(need(rest[0], 'projectId'), need(rest[1], 'importId'));
+      break;
+    case 'import cancel':
+      result = await client.cancelImport(need(rest[0], 'projectId'), need(rest[1], 'importId'));
       break;
 
     // ---- Storage ----
@@ -855,9 +946,12 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
+  if (err instanceof ImportNotDone) {
+    process.stdout.write(`${JSON.stringify(err.report, null, 2)}\n`);
+  }
   const payload = err instanceof CubiBaseError
     ? { error: err.toJSON() }
-    : { error: { code: 'cli_error', message: err instanceof Error ? err.message : String(err) } };
+    : { error: { code: err instanceof ImportNotDone ? 'import_not_done' : 'cli_error', message: err instanceof Error ? err.message : String(err) } };
   process.stderr.write(`${JSON.stringify(payload)}\n`);
   process.exit(1);
 });

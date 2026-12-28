@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires network access to cubibase.com and api.cubibase.com. Node.js 20+ for the MCP/CLI packages; any HTTP client works.
 metadata:
   author: cubibase
-  version: "1.2"
+  version: "1.3"
   homepage: https://cubibase.com
 ---
 
@@ -29,7 +29,7 @@ CubiBase is a PostgreSQL backend platform: every project gets an isolated Postgr
 
 Before creating anything, look at the user's repo or described app and propose:
 - a project slug (lowercase, hyphens),
-- the tables and columns the app needs (types: uuid, text, integer, bigint, boolean, numeric, timestamptz, jsonb),
+- the tables and columns the app needs (types: uuid, text, varchar, integer, bigint, smallint, numeric, boolean, timestamptz, timestamp, date, jsonb, enum, and arrays; see `references/api.md` for all),
 - which column holds the end-user id for row-level security (usually `user_id`),
 - which operations each table should expose (select/insert/update/delete).
 
@@ -48,7 +48,7 @@ You cannot complete registration or token creation for the user — hand them th
 
 Prefer whichever surface fits the session:
 
-**MCP** (if the host supports it): configure `npx -y @cubibasehq/mcp` with env `CUBIBASE_TOKEN` (and optional `CUBIBASE_SERVICE_KEY` for Data API and messaging send/read tools). 93 tools cover projects, full schema (tables, columns, policies, triggers, indexes, types, views), rows, read-only SQL, storage (buckets, `cubibase_upload_file`, signed links), functions (create, deploy, secrets, triggers, test, execution logs), messaging (SMTP provider, branding, email templates, `cubibase_send_email`, message status), keys, logs, usage, `cubibase_additional_usage` (read-only overage settings/costs/invoice preview), `cubibase_list_notifications` (account notification center), and `cubibase_search_docs` (offline documentation search). Safety: `CUBIBASE_READ_ONLY=1` hides all mutating tools; `CUBIBASE_FEATURES=database,storage` narrows the tool groups.
+**MCP** (if the host supports it): configure `npx -y @cubibasehq/mcp` with env `CUBIBASE_TOKEN` (and optional `CUBIBASE_SERVICE_KEY` for Data API and messaging send/read tools). 98 tools cover projects, full schema (schemas, tables, columns, keys, policies, triggers, indexes, types, views), rows, CSV import, read-only SQL, storage (buckets, `cubibase_upload_file`, signed links), functions (create, deploy, secrets, triggers, test, execution logs), messaging (SMTP provider, branding, email templates, `cubibase_send_email`, message status), keys, logs, usage, `cubibase_additional_usage` (read-only overage settings/costs/invoice preview), `cubibase_list_notifications` (account notification center), and `cubibase_search_docs` (offline documentation search). Safety: `CUBIBASE_READ_ONLY=1` hides all mutating tools; `CUBIBASE_FEATURES=database,storage` narrows the tool groups.
 
 **CLI** (shell):
 ```bash
@@ -70,6 +70,32 @@ CUBIBASE_SERVICE_KEY=cb_sec_… npx -y @cubibasehq/cli messaging send <projectId
 **HTTPS** (any environment): `Authorization: Bearer $CUBIBASE_TOKEN` on api.cubibase.com; the OpenAPI document lists every operation with a stable operationId.
 
 Typical setup order: create project → wait for provisioning (poll GET /v1/projects/{id}/provisioning until active) → create tables → set exposure → verify with a read.
+
+## Bring existing data
+
+**A whole PostgreSQL database** (tables, keys, indexes, enum types and rows, in `public` and custom schemas). The CLI has to run on a computer that reaches the source database:
+
+```bash
+export SOURCE_DATABASE_URL='postgresql://…'   # the user sets this; a read-only user is enough
+npx -y @cubibasehq/cli import check <projectId>   # what is copied, converted, or left out; changes nothing
+npx -y @cubibasehq/cli import run <projectId>     # everything, or nothing at all
+```
+
+- Never ask for the connection string in chat, and never print it. It stays on that computer: CubiBase receives table definitions and rows, not the password.
+- Show the `check` report to the user before `run`. Not copied: functions, triggers, views, policies, roles, extensions. Recreate those afterwards.
+- New tables are private: no Data API exposure, and no policies for app users. Add policies, then exposure.
+- The Data API serves `public` only. Use `--map old=public` for a schema the app must reach over HTTP.
+- An existing table is never changed by `import run`.
+
+**One CSV file** (UTF-8, header line first), into a new table or an existing one:
+
+```bash
+npx -y @cubibasehq/cli import csv <projectId> --file customers.csv --create customers --check   # detected columns, no change
+npx -y @cubibasehq/cli import csv <projectId> --file customers.csv --create customers
+npx -y @cubibasehq/cli import csv <projectId> --file more.csv --table customers --map "E-mail=email" --skip "Notes"
+```
+
+MCP: `cubibase_import_csv` takes the CSV text (up to about 1 MB). Full guide: https://cubibase.com/docs/database/import.md
 
 ## Data access for the app itself
 
