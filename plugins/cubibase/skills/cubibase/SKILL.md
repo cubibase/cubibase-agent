@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires network access to cubibase.com and api.cubibase.com. Node.js 20+ for the MCP/CLI packages; any HTTP client works.
 metadata:
   author: cubibase
-  version: "1.4"
+  version: "1.5"
   homepage: https://cubibase.com
 ---
 
@@ -178,6 +178,7 @@ When autoconfirm is off:
 7. Signing up again with the same email returns **409** `user_exists`. Sign in. `email_not_confirmed` means the account is still waiting on the link — offer resend.
 8. Converting an anonymous user with `PATCH /auth/v1/user` `{ email, password }` while autoconfirm is off keeps the current anonymous session and sends the confirmation email. Password sign-in stays blocked until the address is confirmed.
 9. Verify SMTP (Console → Messaging → SMTP, status `active`) before real users sign up. Until SMTP is verified, auth email is delivered only to verified project team members.
+10. One email address is one account, whatever the way in. Google with an email that already has an account signs in to that account (same user id, the password stays). If nobody ever confirmed that account's email, its old password, sessions, and MFA factors are removed first. With an anonymous user's bearer token the same case returns **409** `user_exists`, or `identity_exists` when the Google account is linked elsewhere: the anonymous user is unchanged, so repeat the request without the token to open the existing account. Turn email confirmation on before offering Google.
 
 The same lane covers password recovery (`POST /auth/v1/recover`, then `POST /auth/v1/reset-password` `{ token, password }`, link `type=recovery`), email OTP (`POST /auth/v1/otp`, then `grant_type=otp` with `{ email, token }` the 6-digit code), and email change (`PATCH /auth/v1/user` with a new email, link `type=email_change`, plus a notice to the old address). Confirming a link never signs the user in by itself.
 
