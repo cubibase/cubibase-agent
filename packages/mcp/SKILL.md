@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires network access to cubibase.com and api.cubibase.com. Node.js 20+ for the MCP/CLI packages; any HTTP client works.
 metadata:
   author: cubibase
-  version: "1.3"
+  version: "1.4"
   homepage: https://cubibase.com
 ---
 
