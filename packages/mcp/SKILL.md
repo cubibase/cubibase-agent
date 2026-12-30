@@ -48,7 +48,7 @@ You cannot complete registration or token creation for the user — hand them th
 
 Prefer whichever surface fits the session:
 
-**MCP** (if the host supports it): configure `npx -y @cubibasehq/mcp` with env `CUBIBASE_TOKEN` (and optional `CUBIBASE_SERVICE_KEY` for Data API and messaging send/read tools). 98 tools cover projects, full schema (schemas, tables, columns, keys, policies, triggers, indexes, types, views), rows, CSV import, read-only SQL, storage (buckets, `cubibase_upload_file`, signed links), functions (create, deploy, secrets, triggers, test, execution logs), messaging (SMTP provider, branding, email templates, `cubibase_send_email`, message status), keys, logs, usage, `cubibase_additional_usage` (read-only overage settings/costs/invoice preview), `cubibase_list_notifications` (account notification center), and `cubibase_search_docs` (offline documentation search). Safety: `CUBIBASE_READ_ONLY=1` hides all mutating tools; `CUBIBASE_FEATURES=database,storage` narrows the tool groups.
+**MCP** (if the host supports it): configure `npx -y @cubibasehq/mcp` with env `CUBIBASE_TOKEN` (and optional `CUBIBASE_SERVICE_KEY` for Data API and messaging send/read tools). 99 tools cover projects, full schema (schemas, tables, columns, keys, policies, triggers, indexes, types, views), rows, CSV import, read-only SQL, storage (buckets, `cubibase_upload_file`, `cubibase_move_object`, signed links), functions (create, deploy, secrets, triggers, test, execution logs), messaging (SMTP provider, branding, email templates, `cubibase_send_email`, message status), keys, logs, usage, `cubibase_additional_usage` (read-only overage settings/costs/invoice preview), `cubibase_list_notifications` (account notification center), and `cubibase_search_docs` (offline documentation search). Safety: `CUBIBASE_READ_ONLY=1` hides all mutating tools; `CUBIBASE_FEATURES=database,storage` narrows the tool groups.
 
 **CLI** (shell):
 ```bash
@@ -61,6 +61,7 @@ npx -y @cubibasehq/cli rows list <projectId> notes --limit 10
 npx -y @cubibasehq/cli sql <projectId> 'select count(*) from notes'
 npx -y @cubibasehq/cli storage create-bucket <projectId> --name avatars --public true
 npx -y @cubibasehq/cli storage upload <projectId> --bucket avatars --path u1.png --file ./u1.png
+npx -y @cubibasehq/cli storage mv <projectId> <objectId> --to <userId>/u1.png
 npx -y @cubibasehq/cli functions create <projectId> --name hello --file ./hello.ts
 npx -y @cubibasehq/cli functions deploy <projectId> hello
 npx -y @cubibasehq/cli messaging template-create <projectId> --key welcome_note --name Welcome --subject 'Welcome {{name}}' --text 'Hi {{name}}, thanks for joining!'
@@ -112,6 +113,7 @@ End users reach only their own files, in every bucket, with no setup. A file is 
 | Read, list | Own files only (others return 404) | Everyone, without signing in |
 | Upload to a free path | Signed-in users | Signed-in users |
 | Overwrite, delete | Own files only | Own files only |
+| Move | Never with a user JWT | Never with a user JWT |
 | Manage buckets | Never with a user JWT | Never with a user JWT |
 
 The secret key, Functions, Console, CLI, and MCP reach every file in the project.
@@ -123,7 +125,17 @@ When you build an app:
 - Files you upload with the CLI, MCP, or a secret key have no end-user owner. In a private bucket, a user sees them only inside their own `{user_id}/` folder.
 - `ctx.storage` in Functions reaches every file, whoever called the function. Build paths from `request.auth.userId`, never from request input.
 - Teams, admins, or shared files: check the membership in your own tables on the server, then return a signed link created with the secret key (`POST /storage/v1/objects/{id}/sign`).
-- Do not write RLS policies or triggers on the `storage` schema. It is platform-managed and refuses them.
+- Do not write RLS policies or triggers on the `storage` schema. It is platform-managed and refuses them. Its tables are read-only for your SQL and database functions: INSERT, UPDATE, and DELETE fail with `permission denied`.
+
+### Move a file
+
+A move changes the path inside the same bucket. A file moved into `{user_id}/…` then belongs to that user, and the previous owner loses access. Anywhere else the owner stays. Nothing is copied, the object id stays, and no quota is used. Never download and upload a file again just to change its path or owner.
+
+- From your server: `POST /storage/v1/objects/{id}/move` `{"path": "<new path>"}` with the secret key, or `ctx.storage.from(bucket).move(path, toPath)` in a Function.
+- For the developer: `cubibase_move_object`, or `storage mv <projectId> <objectId> --to <path>`.
+- Together with your own rows, in one transaction: `PERFORM storage.move_object('<bucket>', '<from path>', '<to path>');` in a SECURITY DEFINER database function. It can move every file and does not check the caller, so your function must. Build both paths from trusted ids (the caller and row ids), never from an argument or a column users can edit. Inside a SECURITY DEFINER function the caller is `current_setting('cubibase.user_id', true)`; `cubibase.current_user_id()` is refused there, and the tables it touches need a policy for the `owner` role.
+- A taken path returns 409 `storage_object_exists`. To replace it, delete that file first. There is no move between buckets: upload to the other bucket, then delete the original.
+- Storage triggers receive `storage.object.updated` with `previousPath`.
 
 Verify with two test users: upload as the first, request the file as the second, and expect 404. Full guide: https://cubibase.com/docs/storage/access.md
 

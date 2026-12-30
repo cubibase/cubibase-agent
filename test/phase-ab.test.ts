@@ -38,6 +38,14 @@ describe('ControlClient storage', () => {
     expect(JSON.parse(calls[1]!.body!)).toEqual({ name: 'avatars', public: true });
   });
 
+  test('moveObject posts the new path', async () => {
+    const { calls, fetchImpl } = stubFetch([{ match: '/move', body: { id: 'o1', path: 'u1/a.pdf' } }]);
+    const client = new ControlClient({ baseUrl: 'https://api.example.com', token: 't', fetchImpl });
+    await client.moveObject('p1', 'o1', 'u1/a.pdf');
+    expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual(['POST /v1/projects/p1/storage/objects/o1/move']);
+    expect(JSON.parse(calls[0]!.body!)).toEqual({ path: 'u1/a.pdf' });
+  });
+
   test('uploadFile: reserve -> presigned POST (fields + Content-Type + file) -> complete', async () => {
     const { calls, fetchImpl } = stubFetch([
       { match: '/storage/uploads/u1/complete', body: { uploadId: 'u1', status: 'completed' } },
@@ -154,7 +162,7 @@ describe('MCP feature groups and read-only mode', () => {
     const { client, server } = await connect({ token: 't', baseUrl: 'http://127.0.0.1:1' });
     const names = (await client.listTools()).tools.map((t) => t.name);
     for (const expected of [
-      'cubibase_upload_file', 'cubibase_create_bucket', 'cubibase_sign_object_url',
+      'cubibase_upload_file', 'cubibase_create_bucket', 'cubibase_move_object', 'cubibase_sign_object_url',
       'cubibase_create_function', 'cubibase_deploy_function', 'cubibase_set_function_secret',
       'cubibase_create_db_trigger', 'cubibase_create_index', 'cubibase_create_enum_type', 'cubibase_create_view',
       'cubibase_update_row', 'cubibase_delete_row', 'cubibase_add_column', 'cubibase_update_project',
@@ -171,7 +179,7 @@ describe('MCP feature groups and read-only mode', () => {
     const names = (await client.listTools()).tools.map((t) => t.name);
     for (const banned of [
       'cubibase_create_project', 'cubibase_delete_project', 'cubibase_create_table', 'cubibase_insert_row',
-      'cubibase_update_row', 'cubibase_delete_row', 'cubibase_upload_file', 'cubibase_create_bucket',
+      'cubibase_update_row', 'cubibase_delete_row', 'cubibase_upload_file', 'cubibase_move_object', 'cubibase_create_bucket',
       'cubibase_create_function', 'cubibase_deploy_function', 'cubibase_set_function_secret',
       'cubibase_create_api_key', 'cubibase_data_rpc', 'cubibase_test_function',
     ]) {
@@ -192,7 +200,7 @@ describe('MCP feature groups and read-only mode', () => {
     expect(names).toContain('cubibase_search_docs');
     expect(names).not.toContain('cubibase_list_projects');
     expect(names).not.toContain('cubibase_create_function');
-    expect(names.length).toBe(12);
+    expect(names.length).toBe(13);
     await client.close(); await server.close();
   });
 

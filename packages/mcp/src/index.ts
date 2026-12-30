@@ -611,6 +611,16 @@ export function createCubiBaseMcpServer(options: CubiBaseMcpOptions): McpServer 
     inputSchema: { projectId, objectId: z.string() },
   }, async ({ projectId: id, objectId }) => ok(await control.deleteObject(id as string, objectId as string)));
 
+  tool('cubibase_move_object', 'storage', 'write', {
+    description: 'Move or rename a stored object inside its bucket, by id (from cubibase_list_objects). Nothing is copied and the id stays. A path that starts with an end user\'s id (<userId>/file) makes that user the owner, and the previous owner loses access; elsewhere the owner stays. Fails with storage_object_exists when the path is taken.',
+    inputSchema: {
+      projectId,
+      objectId: z.string(),
+      path: z.string().min(1).max(1024).describe('New full path in the same bucket, e.g. <userId>/invoice.pdf'),
+    },
+  }, async ({ projectId: id, objectId, path }) =>
+    ok(await control.moveObject(id as string, objectId as string, path as string)));
+
   tool('cubibase_sign_object_url', 'storage', 'read', {
     description: 'Get a shareable download URL: public URL for public buckets, expiring signed URL (30–3600 s) for private ones.',
     inputSchema: {

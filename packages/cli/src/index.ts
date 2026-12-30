@@ -85,6 +85,8 @@ Storage:
   storage ls <projectId> --bucket <bucket> [--prefix p] [--search s] [--limit N] [--offset N]
   storage upload <projectId> --bucket <bucket> --path <object/path> --file <local file> [--mime-type t] [--overwrite]
     (in a private bucket, an end user sees the file only when --path starts with their user id: <userId>/invoice.pdf)
+  storage mv <projectId> <objectId> --to <new/path>
+    (same bucket; a path that starts with a user id gives the file to that user)
   storage rm <projectId> <objectId>
   storage sign <projectId> <objectId> [--expires-in N]
 
@@ -637,6 +639,9 @@ async function main(): Promise<void> {
       });
       break;
     }
+    case 'storage mv':
+      result = await client.moveObject(need(rest[0], 'projectId'), need(rest[1], 'objectId'), need(flags.to as string | undefined, '--to'));
+      break;
     case 'storage rm':
       result = await client.deleteObject(need(rest[0], 'projectId'), need(rest[1], 'objectId'));
       break;

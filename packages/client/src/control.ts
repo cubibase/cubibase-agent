@@ -568,6 +568,17 @@ export class ControlClient {
   }
 
   /**
+   * Move a file to another path in its bucket. Nothing is copied. A path that
+   * starts with a user's id makes that user the owner; elsewhere the owner stays.
+   */
+  moveObject(projectId: string, objectId: string, path: string): Promise<unknown> {
+    return this.req(
+      `/v1/projects/${encodeURIComponent(projectId)}/storage/objects/${encodeURIComponent(objectId)}/move`,
+      { method: 'POST', body: { path } },
+    );
+  }
+
+  /**
    * Reserve an upload: returns a presigned S3 POST. Bytes go straight to S3
    * (never through the engine); afterwards call completeUpload.
    */

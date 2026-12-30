@@ -46,13 +46,13 @@ Read-only inspection agent (no writes are even advertised):
 }
 ```
 
-## Tools (98)
+## Tools (99)
 
 **Projects** — `cubibase_list_projects`, `cubibase_get_project`, `cubibase_create_project`, `cubibase_update_project`, `cubibase_delete_project`
 
 **Database** — `cubibase_list_tables`, `cubibase_create_schema`, `cubibase_create_table`, `cubibase_add_column`, `cubibase_drop_column`, `cubibase_set_exposure`, `cubibase_list_policies`, `cubibase_create_policy`, `cubibase_drop_policy`, `cubibase_list_db_triggers`, `cubibase_create_db_trigger`, `cubibase_set_db_trigger_enabled`, `cubibase_drop_db_trigger`, `cubibase_list_indexes`, `cubibase_create_index`, `cubibase_drop_index`, `cubibase_list_types`, `cubibase_create_enum_type`, `cubibase_create_composite_type`, `cubibase_add_enum_label`, `cubibase_drop_type`, `cubibase_list_views`, `cubibase_create_view`, `cubibase_refresh_view`, `cubibase_drop_view`, `cubibase_list_rows`, `cubibase_insert_row`, `cubibase_update_row`, `cubibase_delete_row`, `cubibase_run_sql` (read-only), `cubibase_create_sql_function`, `cubibase_drop_sql_function`, `cubibase_list_imports`, `cubibase_get_import`, `cubibase_import_csv` (CSV text into a new or existing table; for a whole PostgreSQL database use the CLI), `cubibase_cancel_import`
 
-**Storage** — `cubibase_storage_usage`, `cubibase_list_buckets`, `cubibase_create_bucket`, `cubibase_update_bucket`, `cubibase_delete_bucket`, `cubibase_list_objects`, `cubibase_upload_file` (end-to-end: reserve → presigned S3 POST → complete; text or base64), `cubibase_create_upload_url` (presigned POST for large out-of-band uploads), `cubibase_complete_upload`, `cubibase_delete_object`, `cubibase_sign_object_url`
+**Storage** — `cubibase_storage_usage`, `cubibase_list_buckets`, `cubibase_create_bucket`, `cubibase_update_bucket`, `cubibase_delete_bucket`, `cubibase_list_objects`, `cubibase_upload_file` (end-to-end: reserve → presigned S3 POST → complete; text or base64), `cubibase_create_upload_url` (presigned POST for large out-of-band uploads), `cubibase_complete_upload`, `cubibase_move_object`, `cubibase_delete_object`, `cubibase_sign_object_url`
 
 **Functions** — `cubibase_function_templates`, `cubibase_functions_usage`, `cubibase_list_functions`, `cubibase_get_function`, `cubibase_create_function`, `cubibase_update_function`, `cubibase_delete_function`, `cubibase_deploy_function`, `cubibase_list_deployments`, `cubibase_activate_deployment`, `cubibase_set_function_secret`, `cubibase_delete_function_secret`, `cubibase_create_function_trigger`, `cubibase_update_function_trigger`, `cubibase_delete_function_trigger`, `cubibase_test_function`, `cubibase_function_executions`, `cubibase_function_execution`
 
